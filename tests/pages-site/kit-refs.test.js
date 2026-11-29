@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { kitReferences, pagesBase, check, main } = require(
+const { kitReferences, strayReferences, pagesBase, check, inspect, main } = require(
   path.join(__dirname, '..', '..', '.github', 'pages-site', 'lib', 'kit-refs.cjs'));
 
 function site(files) {
@@ -149,4 +149,74 @@ test('on an owner.github.io site, a path into another repo\'s project site is no
   assert.match(problems.join('\n'), /\/blog\/_kit\/gone\.js/);
   assert.match(problems.join('\n'), /\/_kit\/nope\.js/);
   assert.doesNotMatch(problems.join('\n'), /hashira/);
+});
+
+// A renamed repo's pages still name the old /name/, or a name in another case: never silent.
+
+test('strayReferences lists a project site\'s absolute _kit paths off its base, or in another case', () => {
+  const html = '<link href="/Somi/_kit/tokens.css"><script src="/old/_kit/theme.js"></script>'
+    + '<script src="/somi/_kit/site-nav.js"></script><a href="//cdn/_kit/x"></a><a href="https://e.org/_kit/x"></a><img src="_kit/a.png">';
+  assert.deepEqual(strayReferences(html, '/somi/'), ['/Somi/_kit/tokens.css', '/old/_kit/theme.js']);
+  assert.deepEqual(strayReferences(html, '/'), [], 'an owner.github.io site serves other repos at /name/');
+  assert.deepEqual(strayReferences(html), []);
+});
+
+test('a kit path that differs from the base only in case is checked, and warned about', () => {
+  const root = site({ ...KIT, 'index.html': '<link href="/Somi/_kit/tokens.css"><script src="/SOMI/_kit/gone.js"></script>' });
+  const { problems, warnings } = inspect(root, '/somi/');
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /\/SOMI\/_kit\/gone\.js names no kit file/);
+  assert.equal(warnings.length, 2, warnings.join('\n'));
+  assert.match(warnings.join('\n'), /differs in case from the Pages base \/somi\//);
+});
+
+test('a kit path under another /name/ is warned about, not checked or failed', () => {
+  const root = site({ ...KIT, 'index.html': '<script src="/old-name/_kit/gone.js"></script>' });
+  const { problems, warnings } = inspect(root, '/somi/');
+  assert.deepEqual(problems, []);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /index\.html: \/old-name\/_kit\/gone\.js is not under the Pages base \/somi\/, so it is not checked/);
+});
+
+function captured(args) {
+  const caught = { out: '', err: '' };
+  const [o, e] = [process.stdout.write, process.stderr.write];
+  process.stdout.write = (c) => { caught.out += c; return true; };
+  process.stderr.write = (c) => { caught.err += c; return true; };
+  try {
+    return { status: main(args), ...caught };
+  } finally {
+    [process.stdout.write, process.stderr.write] = [o, e];
+  }
+}
+
+test('main writes a stray path as a ::warning:: and still exits 0', () => {
+  const res = captured(['--repo', 'skathio/somi', site({ ...KIT, 'index.html': '<link href="/old/_kit/tokens.css">' })]);
+  assert.equal(res.status, 0);
+  assert.match(res.err, /^::warning::pages-site: index\.html: \/old\/_kit\/tokens\.css is not under/m);
+  assert.doesNotMatch(res.err, /::error::/);
+});
+
+test('main labels its lines with --label, in any position, and refuses a label that is not a workflow name', () => {
+  const good = site({ ...KIT, 'index.html': '<link href="_kit/tokens.css">' });
+  const bad = site({ ...KIT, 'index.html': '<link href="_kit/gone.css">' });
+  assert.match(captured(['--label', 'pages-build', good]).out, /^pages-build: every _kit reference/);
+  const failed = captured([bad, '--label', 'pages-build', '--repo', 'skathio/somi']);
+  assert.equal(failed.status, 1);
+  assert.match(failed.err, /^::error::pages-build: index\.html: _kit\/gone\.css/m);
+  assert.doesNotMatch(failed.err, /pages-site/);
+  for (const label of ['', 'Pages', 'a b', 'x::error::y', 'a'.repeat(33)]) {
+    const res = captured(['--label', label, good]);
+    assert.equal(res.status, 1, JSON.stringify(label));
+    assert.match(res.err, /--label must be a lowercase workflow name/);
+  }
+  assert.equal(captured(['--label']).status, 1);
+  assert.equal(captured(['--label', 'a'.repeat(32), good]).status, 0, 'a 32-character label is a workflow name');
+});
+
+test('main escapes a line break in a page\'s value, so it cannot start a workflow command of its own', () => {
+  const res = captured(['--repo', 'skathio/somi', site({ ...KIT, 'index.html': '<link href="/old/_kit/x.css\n::error::forged">' })]);
+  assert.equal(res.status, 0);
+  assert.doesNotMatch(res.err, /^::error::/m);
+  assert.match(res.err, /x\.css%0A::error::forged/);
 });

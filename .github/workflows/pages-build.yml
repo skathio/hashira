@@ -336,10 +336,15 @@ jobs:
           pre_build_command: ${{ inputs.docs_pre_build_command }}
           output_dir: ${{ steps.site.outputs.output }}/docs
       # A page that names a kit file site-kit does not ship would deploy with no header or theme.
+      # pages.json's `base` is passed because the landing it names, not only `/<repo>/`, is where
+      # the pages' absolute kit paths point when the two differ.
+      # `--docs-dir` keeps that to a build with docs: the folder is reserved for docs-build, so it
+      # is there only when `docs` is on, and a `docs: false` caller's unused pages.json cannot fail
+      # its build.
       - name: Check the site's kit references
         env:
           SITE: ${{ steps.site.outputs.output }}
-        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}"
+        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}" --label pages-build --pages-json .github/pages.json --docs-dir "${SITE}/docs"
       - name: Upload the Pages artifact
         uses: ./.hashira/.github/actions/pages-upload
         with:

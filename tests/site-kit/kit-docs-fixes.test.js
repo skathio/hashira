@@ -13,7 +13,8 @@
 //   that page rules win over the slotted links' colour (the request lets the kit fix it or
 //   document it).
 // - docs-build's sidebar wraps a long unbreakable page label, as at level 2 and at the 3-level
-//   and 60-character limits, instead of clipping it, at 390, 1024 and 1440.
+//   and 60-character limits, instead of clipping it, at 390, 1024 and 1440; and a dotted group
+//   or page label (a namespace) wraps at its dots, not mid-word, as a v3.5.0 adopter's did.
 // - The docs header folds the nav entries on the measured width rather than whenever there are
 //   more than 2: with 3 short entries at 1280 each shows on its own in the bar, and with 8
 //   entries at 768 and 1024 the header still fits and holds every entry.
@@ -322,6 +323,35 @@ test('page a{} and a:hover rules do not change a slotted extra\'s colour, or doc
     `under page a{} rules the extra is ${m.rest[1]} (hover ${m.hover[1]}), built-in links ${m.rest[0]} (hover ${m.hover[0]}), and pages.md does not say page rules win`);
 });
 
+// A landing's own link rules that underline on hover and recolour every link.
+const PAGE_UNDERLINE_RULES = '<style>a{color:red}a:hover{color:red;text-decoration:underline}</style>';
+
+// A link's colour and text-decoration line at rest and under the pointer.
+async function linkLook(page, sel) {
+  const look = () => page.evaluate(`(() => { const s = getComputedStyle(${sel}); return [s.color, s.textDecorationLine]; })()`);
+  const rest = await look();
+  const at = await page.evaluate(`(() => { const r = (${sel}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await page.hover(at.x, at.y);
+  const hover = await look();
+  await page.hover(1, HEIGHT - 1);
+  return { rest, hover };
+}
+
+test('a page a:hover underline does not reach a slotted extra, and slot="fallback" links take the brand colours', async () => {
+  await withPage(kitPage({ children: EXTRA, head: PAGE_UNDERLINE_RULES }), DESKTOP, async (page) => {
+    const extra = await linkLook(page, 'document.getElementById("extra")');
+    assert.equal(extra.hover[1], 'none', 'the page\'s a:hover underline shows on the slotted extra');
+    assert.notEqual(extra.hover[0], 'rgb(255, 0, 0)', 'the page\'s a:hover colour wins on the slotted extra');
+  });
+  await withPage(kitPage({ children: FALLBACK, head: PAGE_UNDERLINE_RULES, kit: false }), DESKTOP, async (page) => {
+    const tokens = await page.evaluate(`(() => { const p = document.createElement('p'); document.body.append(p);
+      const c = (v) => { p.style.color = v; return getComputedStyle(p).color; }; return [c('var(--ink)'), c('var(--accent)')]; })()`);
+    const fallback = await linkLook(page, 'document.getElementById("fb")');
+    assert.deepEqual(fallback.rest, [tokens[0], 'none'], 'the fallback link is not --ink without underline');
+    assert.deepEqual(fallback.hover, [tokens[1], 'none'], 'the hovered fallback link is not --accent without underline');
+  });
+});
+
 // ---------------------------------------------------------------- running docs-build's action.yml
 
 function loadYaml(f) {
@@ -397,6 +427,8 @@ function runAction(workspace, name) {
 // characters (the label limit) at level 3 (the nesting limit).
 const LONG2 = 'SqlServerJobsServiceCollectionExtensions';
 const LONG3 = 'ApplicationBuilderHostingEnvironmentServiceCollectionHelpers';
+const DOTTED_GROUPS = ['SkathIO.Rogue.Compatibility', 'SkathIO.Rogue.Jobs.Postgres'];
+const DOTTED_PAGE = 'SkathIO.Rogue.Jobs.PostgresServiceCollectionExtensions';
 const SHORT3 = ['A', 'B', 'C'].map((label, i) => ({ label, href: `https://octo.example/s${i}/` }));
 const NAV8 = ['Getting started', 'Flows', 'Security', 'Catalog', 'Releases', 'Changelog', 'Contributing', 'Blog']
   .map((label, i) => ({ label, href: `https://octo.example/p${i}/` }));
@@ -411,6 +443,10 @@ const FIXTURES = {
     { label: 'Deeper', items: [{ file: 'deep.md', label: LONG3 }] }] }] },
   short3: { name: 'Octo', nav: SHORT3 },
   nav8: { name: 'Octo', nav: NAV8, home_link: { label: '← octo', href: 'https://octo.example/' } },
+  // Dotted group and page labels, as a .NET adopter's sidebar has (namespaces as groups).
+  // Collapsible, so the caret narrows the group label's box as in that sidebar.
+  dotted: { name: 'Octo', sidebar: [{ label: DOTTED_GROUPS[0], collapsed: false, items: [{ file: 'ext.md', label: 'Overview' },
+    { label: DOTTED_GROUPS[1], collapsed: false, items: [{ file: 'deep.md', label: DOTTED_PAGE }] }] }] },
 };
 const builds = {};
 
@@ -448,6 +484,47 @@ for (const width of [PHONE, 1024, 1440]) {
     assert.ok(m.count >= 2, `the sidebar shows ${m.count} page labels`);
     assert.deepEqual(m.clipped, [], `sidebar labels clipped at ${width}px`);
     assert.ok(m.sidebarScroll !== null && m.sidebarScroll <= 1, `the sidebar scrolls sideways by ${m.sidebarScroll}px`);
+  });
+}
+
+// Every sidebar label (group or page) that wraps inside a dot-separated part that would fit on
+// a line of its own, as "SkathIO.Rogue.Compatibi|lity" did; each as the label with | at the break.
+const MID_WORD = `(() => {
+  const broken = [];
+  for (const el of document.querySelectorAll('.VPSidebar .VPSidebarItem .text')) {
+    const chars = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        chars.push({ c: node.data[i], top: r.top, width: r.width });
+      }
+    }
+    const box = el.clientWidth;
+    const partWidth = (at) => {
+      let w = 0;
+      for (let i = at; i >= 0 && !/[.\\s]/.test(chars[i].c); i--) w += chars[i].width;
+      for (let i = at + 1; i < chars.length && !/[.\\s]/.test(chars[i - 1].c); i++) w += chars[i].width;
+      return w;
+    };
+    for (let i = 1; i < chars.length; i++) {
+      const breaks = chars[i].top > chars[i - 1].top + 1;
+      if (breaks && !/[.\\s]/.test(chars[i - 1].c) && partWidth(i) <= box) {
+        broken.push(chars.map((x, j) => (j === i ? '|' : '') + x.c).join(''));
+      }
+    }
+  }
+  return broken;
+})()`;
+
+for (const width of [PHONE, 1024, 1440]) {
+  test(`at ${width}px the docs sidebar breaks dotted group and page labels at a dot, not inside a part that fits`, async () => {
+    const build = builtDocs('dotted');
+    const broken = await withPage(`${build.url}guide`, width, (page) => page.evaluate(MID_WORD));
+    assert.deepEqual(broken, [], `sidebar labels broken mid-word at ${width}px`);
   });
 }
 

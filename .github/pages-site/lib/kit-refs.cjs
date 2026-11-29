@@ -9,7 +9,20 @@
 // `owner.github.io` repo), such as `/name/_kit/site-nav.js`. At `/`, only a path into `/_kit/` or
 // into a folder the site holds is this site's: `/other/_kit/...` is another repo's project site.
 // Other absolute paths and URLs depend on where the site is served (a custom domain, another
-// site), which the build cannot know.
+// site), which the build cannot know. An absolute `_kit` path under another `/<name>/` of a
+// project site, as a renamed repo's pages still name the old one, is not checked but warned
+// about, so it never passes silently; one that differs from the base only in case is checked
+// as this site's and warned about too.
+// `--pages-json <file>` names the caller's `.github/pages.json`. Its `base` is where the docs are
+// served, and the landing, which holds `_kit/`, is the folder above it. When that is not the
+// repo's `/name/` (a renamed repo, a name in another case, a custom domain's `/`), absolute
+// paths under it are this site's too, and are checked the same way. A missing file, or one
+// with no `base`, configures nothing.
+// `--docs-dir <folder>` names where the build puts the docs. `base` describes built docs, so when
+// that folder is not there (a `docs: false` build) pages.json is not read, and a stale `base` in
+// a file the build does not use changes nothing. Left out, pages.json is read whenever given.
+// `--label <name>` sets the workflow name the log lines start with (default `pages-site`), so
+// pages-build.yml's runs say `pages-build:`.
 // Node 20 compatible, no packages. A .cjs file, so a caller's "type": "module" cannot change it.
 'use strict';
 
@@ -37,26 +50,84 @@ function pagesBase(repository) {
   return name.toLowerCase() === `${owner.toLowerCase()}.github.io` ? '/' : `/${name}/`;
 }
 
-/** Whether an absolute path lies under the Pages base (case as written: Pages paths are). */
-function underBase(value, base) {
-  return base !== undefined && base !== null && value.startsWith(base) && !value.startsWith('//');
-}
+// pages.json's `base` as docs-build accepts it (lib/pages-config.js), and its size limit.
+const DOCS_BASE = /^\/(?:(?!\.{1,2}\/)[A-Za-z0-9._~%-]+\/)*$/;
+const MAX_BASE = 100;
+const MAX_CONFIG_BYTES = 64 * 1024;
 
 /**
- * The `_kit` references in one page's HTML, without query or fragment: relative ones, and
- * absolute ones under `base` when it is given.
+ * The landing's path from the `base` of the pages.json at `file`: the folder above the docs.
+ * Undefined when there is no such file or it sets no base, null when it cannot be used.
  */
-function kitReferences(html, base) {
+function configuredBase(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stat) return undefined;
+  if (!stat.isFile() || stat.size > MAX_CONFIG_BYTES) return null;
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (data.base === undefined) return undefined;
+  const usable = typeof data.base === 'string' && data.base.length <= MAX_BASE && DOCS_BASE.test(data.base);
+  return usable ? data.base.replace(/[^/]+\/$/, '') : null;
+}
+
+/** The bases a site is served at, longest first, so `/` is tried last. */
+const basesOf = (...bases) => [...new Set(bases.filter(Boolean))].sort((a, b) => b.length - a.length);
+
+/** The base an absolute path lies under: one in its own case first, then one in any case. */
+const ownBase = (value, bases) => bases.find((b) => underBase(value, b)) ?? bases.find((b) => underBase(value, b, true));
+
+/** Whether an absolute path lies under the Pages base, ignoring case when `anyCase` is set. */
+function underBase(value, base, anyCase = false) {
+  if (base === undefined || base === null || value.startsWith('//')) return false;
+  return anyCase ? value.toLowerCase().startsWith(base.toLowerCase()) : value.startsWith(base);
+}
+
+/** Every src and href value in one page's HTML with a `_kit` path segment, without query or fragment. */
+function kitValues(html) {
   const found = [];
   for (const [, , attrs] of html.matchAll(TAG)) {
     for (const [, name, ...values] of attrs.matchAll(ATTRIBUTE)) {
       if (!REFERENCE.has(name.toLowerCase())) continue;
       const value = (values.find((v) => v !== undefined) ?? '').trim().split(/[?#]/)[0];
-      if (!value || !value.split('/').includes('_kit')) continue;
-      if (!NOT_RELATIVE.test(value) || underBase(value, base)) found.push(value);
+      if (value && value.split('/').includes('_kit')) found.push(value);
     }
   }
   return found;
+}
+
+/**
+ * The `_kit` references in one page's HTML that are checked: relative ones, and absolute ones
+ * under `base`, or under the `configured` landing, when given, in any case.
+ */
+function kitReferences(html, base, configured) {
+  const bases = basesOf(base, configured);
+  return kitValues(html).filter((v) => !NOT_RELATIVE.test(v) || ownBase(v, bases) !== undefined);
+}
+
+const isAbsolutePath = (v) => v.startsWith('/') && !v.startsWith('//');
+
+/**
+ * The absolute `_kit` paths of a project site (base `/name/`) that do not name it as served:
+ * under `base` or the `configured` landing in another case, or under another top folder. Each
+ * is worth a warning. A landing configured at `/` (a custom domain) serves the owner's other
+ * project sites at `/other/`, so a path there is not stray. It checks only paths into `/_kit/`
+ * or a folder of the site at `root`, though, so one under `base` in another case, which names
+ * this repo, is stray when the site holds no such folder: the `/` landing must not silence it.
+ * Without `root`, every one under `base` in another case is listed.
+ */
+function strayReferences(html, base, configured, root) {
+  if (!base || base === '/') return [];
+  if (configured === '/') {
+    const unchecked = (v) => root === undefined || !inThisSite(root, v, '/');
+    return kitValues(html).filter((v) => isAbsolutePath(v) && !underBase(v, base) && underBase(v, base, true) && unchecked(v));
+  }
+  const bases = basesOf(base, configured);
+  return kitValues(html).filter((v) => isAbsolutePath(v) && !bases.some((b) => underBase(v, b)));
 }
 
 /** Every .html file under `dir`, not following symlinked folders. */
@@ -96,42 +167,99 @@ function inThisSite(root, ref, base) {
   return first === '_kit' || (first !== '' && first !== '.' && first !== '..' && fs.existsSync(path.join(root, first)));
 }
 
+/** One warning per absolute `_kit` path that is off the base `/name/` or differs from it in case. */
+function strayWarning(root, page, ref, bases) {
+  const where = `${path.relative(root, page)}: ${ref}`;
+  if (bases.includes('/')) {
+    return `${where} differs in case from the Pages base ${bases[0]} and names no folder of the landing at /, so it is not checked; use ${bases[0]} or a relative path`;
+  }
+  const own = ownBase(ref, bases);
+  return own
+    ? `${where} differs in case from the Pages base ${own}; it is checked as this site's, but Pages may not serve it`
+    : `${where} is not under the Pages base ${bases.join(' or ')}, so it is not checked; if the repo was renamed, use ${bases[0]} or a relative path`;
+}
+
 /** Every broken kit reference in the site at `root`, served at `base` when one is given. */
 function check(root, base) {
+  return inspect(root, base).problems;
+}
+
+/**
+ * The broken kit references and the warnings for the site at `root`, served at `base` and, when
+ * pages.json says so, at the `configured` landing.
+ */
+function inspect(root, base, configured) {
   const full = path.resolve(root);
+  const bases = basesOf(base, configured);
   const problems = [];
+  const warnings = [];
   for (const page of htmlFiles(full)) {
-    for (const ref of kitReferences(fs.readFileSync(page, 'utf8'), base).filter((r) => inThisSite(full, r, base))) {
-      const problem = referenceProblem(full, page, ref, base);
+    const html = fs.readFileSync(page, 'utf8');
+    for (const ref of kitReferences(html, base, configured)) {
+      const own = ref.startsWith('/') ? ownBase(ref, bases) : undefined;
+      const problem = inThisSite(full, ref, own) && referenceProblem(full, page, ref, own);
       if (problem) problems.push(problem);
     }
+    warnings.push(...strayReferences(html, base, configured, full).map((ref) => strayWarning(full, page, ref, bases)));
   }
-  return problems;
+  return { problems, warnings };
+}
+
+// A page's attribute value can hold a line break, which would start a workflow command of its
+// own in the log; escaped as the runner's command data is, it stays in its one line.
+const commandData = (text) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+
+// The workflow name the log lines start with: a fixed word, never free text in a log command.
+const LABEL = /^[a-z][a-z-]{0,31}$/;
+
+/** Removes `flag` and its value from `args`; undefined when the flag is absent. */
+function takeFlag(args, flag) {
+  const at = args.indexOf(flag);
+  return at === -1 ? undefined : (args.splice(at, 2)[1] ?? '');
+}
+
+// The flags that take a value, and what an empty or missing value is refused with.
+const VALUE_FLAGS = { '--pages-json': 'a file', '--docs-dir': 'a folder' };
+
+const isFolder = (dir) => Boolean(dir) && Boolean(fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+
+/** The arguments as options, or `{ error }` for the first one that cannot be used. */
+function options(argv) {
+  const args = [...argv];
+  const label = takeFlag(args, '--label') ?? 'pages-site';
+  if (!LABEL.test(label)) return { label: 'pages-site', error: '--label must be a lowercase workflow name' };
+  const repository = takeFlag(args, '--repo');
+  const base = repository === undefined ? undefined : pagesBase(repository);
+  if (base === null) return { label, error: `'${repository}' is not an owner/name repository` };
+  const given = {};
+  for (const [flag, kind] of Object.entries(VALUE_FLAGS)) {
+    given[flag] = takeFlag(args, flag);
+    if (given[flag] === '') return { label, error: `${flag} needs ${kind}` };
+  }
+  const [root] = args;
+  if (!isFolder(root)) return { label, error: `'${root ?? ''}' is not a folder` };
+  const docsDir = given['--docs-dir'];
+  const config = docsDir === undefined || isFolder(docsDir) ? given['--pages-json'] : undefined;
+  return { label, base, config, root };
 }
 
 function main(argv) {
-  const args = [...argv];
-  let base;
-  const flag = args.indexOf('--repo');
-  if (flag !== -1) {
-    const [, repository] = args.splice(flag, 2);
-    base = pagesBase(repository);
-    if (!base) {
-      process.stderr.write(`::error::pages-site: kit check: '${repository ?? ''}' is not an owner/name repository.\n`);
-      return 1;
-    }
-  }
-  const [root] = args;
-  if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
-    process.stderr.write(`::error::pages-site: kit check: '${root ?? ''}' is not a folder.\n`);
+  const { label, base, config, root, error } = options(argv);
+  if (error) {
+    process.stderr.write(`::error::${label}: kit check: ${error}.\n`);
     return 1;
   }
-  const problems = check(root, base);
-  for (const p of problems) process.stderr.write(`::error::pages-site: ${p}.\n`);
-  if (problems.length === 0) process.stdout.write(`pages-site: every _kit reference in '${root}' names a kit file.\n`);
+  const configured = config === undefined ? undefined : configuredBase(config);
+  if (configured === null) {
+    process.stderr.write(`::warning::${label}: kit check: ${commandData(config)} gives no base (docs/flows/pages.md), so only the repo's is used.\n`);
+  }
+  const { problems, warnings } = inspect(root, base, configured ?? undefined);
+  for (const w of warnings) process.stderr.write(`::warning::${label}: ${commandData(w)}.\n`);
+  for (const p of problems) process.stderr.write(`::error::${label}: ${commandData(p)}.\n`);
+  if (problems.length === 0) process.stdout.write(`${label}: every _kit reference in '${root}' names a kit file.\n`);
   return problems.length === 0 ? 0 : 1;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { kitReferences, pagesBase, check, main };
+module.exports = { kitReferences, strayReferences, pagesBase, check, inspect, main };

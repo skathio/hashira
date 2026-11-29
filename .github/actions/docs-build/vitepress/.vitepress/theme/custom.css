@@ -41,7 +41,9 @@
 }
 
 /* A long unbreakable page or group label (a type name, say) wraps in the sidebar instead of
-   widening it past its box, at every nesting level. */
+   widening it past its box, at every nesting level. A dotted name wraps at its dots first:
+   site-config.js puts a <wbr> after each one, so only a part too long for a line of its own
+   is split mid-word. */
 .VPSidebarItem .item > .link {
   min-width: 0;
 }

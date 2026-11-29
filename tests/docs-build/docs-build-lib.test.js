@@ -122,6 +122,17 @@ test('the sidebar: entries in order, then the rest by path under their H1; a fil
   assert.throws(() => site.sidebarItems({ sidebar: [{ file: 'gone.md', label: 'G' }, { file: 'z.md', label: 'Z' }] }, ['z.md'], stage, {}), /gone\.md/);
 });
 
+test('sidebar labels and H1s break after each dot inside a dotted name, never after a sentence dot', () => {
+  const stage = makeTree({ 'x.md': '# Acme.Jobs.Postgres\n', 'g/y.md': '# Y\n', 'w.md': 'no heading\n' });
+  const config = { sidebar: [{ label: 'Acme.Compat <i>', items: [{ file: 'g/y.md', label: 'End. Of.. v1.2' }] }] };
+  const items = site.sidebarItems(config, site.stagedPages(stage, []), stage, {});
+  assert.deepEqual(items, [
+    { text: 'Acme.<wbr>Compat &#60;i&#62;', items: [{ text: 'End. Of.. v1.<wbr>2', link: '/g/y' }] },
+    { text: 'w.md', link: '/w' },
+    { text: 'Acme.<wbr>Jobs.<wbr>Postgres', link: '/x' },
+  ]);
+});
+
 // ---------- accent.js and theme-bridge.js ----------
 
 test('the default accent keeps the shared palette; another sets every brand shade in both modes', () => {

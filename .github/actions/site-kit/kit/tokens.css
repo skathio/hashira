@@ -39,7 +39,8 @@
    its slot="fallback" children are meant to show here; once defined they are never slotted.
    They are centred in the bar as the defined bar centres its brand, so they do not move when
    the kit renders, and a slot="brand" child waits for the element, so the name never shows
-   twice. */
+   twice. A page that must not show it twice when _kit/ itself fails to load repeats this
+   rule in its own <style> (docs/flows/pages.md). */
 site-nav:not(:defined) {
   display: flex;
   align-items: center;
@@ -70,6 +71,22 @@ site-nav > a:where(:not([slot])) {
 
 site-nav > a:where(:not([slot])):hover {
   color: var(--accent);
+  text-decoration: none;
+}
+
+/* A slot="fallback" link, or a link inside a slot="fallback" child, takes the defined bar's
+   brand colours, with the same low specificity, so it does not change colour or lose an
+   underline when the kit renders. */
+site-nav > a:where([slot=fallback]),
+site-nav > :where([slot=fallback]) a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+site-nav > a:where([slot=fallback]):hover,
+site-nav > :where([slot=fallback]) a:hover {
+  color: var(--accent);
+  text-decoration: none;
 }
 
 @media (max-width: 760px) {
