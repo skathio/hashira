@@ -4,8 +4,9 @@
 //   in the shape of pages.json's `sidebar`. It replaces pages.json's sidebar, is checked with the
 //   same rules and limits (errors name the file), is read as data and is never published. A
 //   repo's own docs/.sidebar.json is not staged, so only the pre_build_command can write one.
-// - Past 2 nav entries the header holds one dropdown labelled with the site name, with the nav
-//   entries in it, followed by Docs and home_link, in <site-nav>'s order.
+// - Past 2 nav entries the header holds the nav entries one by one, then one dropdown labelled
+//   with the site name that lists them again (the theme shows one or the other on the bar's
+//   measured width), followed by Docs and home_link, in <site-nav>'s order.
 // - A group with no items, or a folder section with no page left to list, fails the build.
 // - A link that leaves docs/ opens a folder of the checkout as tree, found by its real path,
 //   and never a folder outside the checkout.
@@ -99,15 +100,16 @@ test('an empty group and a folder section with no page left fail', () => {
   assert.throws(() => build({ sidebar: [{ file: 'api/a.md', label: 'A' }, { label: 'API', dir: 'api' }] }).run(), /folder section api\/ lists no page/);
 });
 
-test('past 2 nav entries: one dropdown named after the site holds them, then Docs and home_link', () => {
+test('past 2 nav entries: the links, a dropdown named after the site holding them, then Docs and home_link', () => {
   const nav = ['A', 'B', 'C'].map((l) => ({ label: l, href: `https://e.example/${l}` }));
   const items = build({ name: 'Site <x>', nav, home_link: { label: 'Home', href: 'https://e.example/' } }).run().nav;
-  assert.deepEqual(items.map((i) => i.text), ['Site &#60;x&#62;', 'Docs', 'Home']);
-  assert.deepEqual(items[0].items.map((i) => i.text), ['A', 'B', 'C']);
-  assert.ok(items[0].items.every((i) => i.target === '_self'));
-  assert.deepEqual(items[1], { text: 'Docs', link: '/', activeMatch: '^/' });
-  assert.equal(items[2].target, '_self');
-  assert.equal(build({ nav }).run().nav.length, 2, 'no home_link: the dropdown and Docs');
+  assert.deepEqual(items.map((i) => i.text), ['A', 'B', 'C', 'Site &#60;x&#62;', 'Docs', 'Home']);
+  assert.ok(items.slice(0, 3).every((i) => i.target === '_self'));
+  assert.deepEqual(items[3].items, items.slice(0, 3), 'the dropdown lists the same links');
+  assert.deepEqual(items[4], { text: 'Docs', link: '/', activeMatch: '^/' });
+  assert.equal(items[5].target, '_self');
+  assert.deepEqual(build({ name: 'Octo', nav }).run().nav.map((i) => i.text), ['A', 'B', 'C', 'Octo', 'Docs'], 'no home_link: the links, the dropdown and Docs');
+  assert.deepEqual(build({ nav: nav.slice(0, 2) }).run().nav.map((i) => i.text), ['A', 'B', 'Docs'], 'up to 2 entries: no dropdown');
 });
 
 test('folder links leaving docs/ follow the real path in the checkout', () => {

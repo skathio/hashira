@@ -110,9 +110,9 @@ jobs:
 
 ### pages-site.yml
 
-Builds and deploys a project's GitHub Pages site: the static site (`site_dir` copied as-is, or built by `site_build_command` into `site_output`, after `install_command` and before `test_command`), the shared site kit in `_kit/` (`site-kit`) and, unless `docs` is false, the docs from `docs/` and `.github/pages.json` in `docs/` (`docs-build`), uploaded with `pages-upload` and deployed with `pages-deploy`. Jobs `check` -> `source` -> `scan` -> `gate` -> `build` -> `deploy`: `check` checks the inputs and refuses any ref but `main` before the approval (unless `deploy` is false), `source` picks the commit (`source: main` or `latest-release`) and writes `deploying <ref>@<sha>, N commits after <tag>` to the summary, `scan` runs scan-suite's OSV and gitleaks on that commit with read grants only and fails closed by default, `gate` waits for the `production` environment's approval (skipped when `released` is true, which `check` accepts only when this run already holds an approved `production` review, for `deploy: false`, and for `approval: merge` on a push, schedule or repository_dispatch run of `main`), `build` refuses any ref but `main` again, holds only `contents: read` and checks that the site's `_kit/` references name kit files, and `deploy` holds only `pages: write` and `id-token: write` in `github-pages`, one deploy at a time. With `prebuilt`, `build` is skipped and `deploy` deploys the `artifact_name` artifact an earlier job of the run uploaded. A released run deploys only while its commit holds the highest `vX.Y.Z` tag. `build` fails when `<site_output>/docs` or `<site_output>/_kit` already exists after the site build.
+Builds and deploys a project's GitHub Pages site: the static site (`site_dir` copied as-is, or built by `site_build_command` into `site_output`, after `install_command` and before `test_command`), the shared site kit in `_kit/` (`site-kit`) and, unless `docs` is false, the docs from `docs/` and `.github/pages.json` in `docs/` (`docs-build`), uploaded with `pages-upload` and deployed with `pages-deploy`. Jobs `check` -> `source` -> `scan` -> `gate` -> `build` -> `deploy`: `check` checks the inputs and refuses any ref but `main` before the approval (unless `deploy` is false), `source` picks the commit (`source: main` or `latest-release`) and writes `deploying <ref>@<sha>, N commits after <tag>` to the summary, `scan` runs scan-suite's OSV and gitleaks on that commit with read grants only and fails closed by default, `gate` waits for the `production` environment's approval (skipped when `released` is true, which `check` accepts only when this run already holds an approved `production` review, for `deploy: false`, and for `approval: merge` on a push, schedule or repository_dispatch run of `main`), `build` refuses any ref but `main` again, holds only `contents: read` and checks that the site's `_kit/` references name kit files, and `deploy` holds only `pages: write` and `id-token: write` in `github-pages`, one deploy at a time. With `prebuilt`, `build` is skipped and `deploy` deploys the `artifact_name` artifact an earlier job of the run uploaded, which is kept `artifact_retention_days` days (1 by default, at most 90). A released run deploys only while its commit holds the highest `vX.Y.Z` tag. `build` fails when `<site_output>/docs` or `<site_output>/_kit` already exists after the site build.
 
-**Use it directly**: As the job that publishes a project page, called by hand (`workflow_dispatch`), on merge (`approval: merge`) or from a release workflow after its tags with `released: true`, and with `deploy: false` in pull request CI. The caller grants `contents: read`, `pages: write` and `id-token: write` (with `deploy: false` too: GitHub checks the grants of every job of a called workflow before the run starts, and `build` still holds `contents: read` only). `install_command`, `site_build_command`, `test_command` and `docs_pre_build_command` are trusted input: they run as shell, so never pass them values from PR titles, issue bodies, branch names or other outside context. The optional secret `build_token` reaches the `site_build_command` step only, as `BUILD_TOKEN`.
+**Use it directly**: As the job that publishes a project page, called by hand (`workflow_dispatch`), on merge (`approval: merge`) or from a release workflow after its tags with `released: true`, and with `deploy: false` in pull request CI (or `pages-build.yml`, which needs `contents: read` only). The caller grants `contents: read`, `pages: write` and `id-token: write` (with `deploy: false` too: GitHub checks the grants of every job of a called workflow before the run starts, and `build` still holds `contents: read` only). `install_command`, `site_build_command`, `test_command` and `docs_pre_build_command` are trusted input: they run as shell, so never pass them values from PR titles, issue bodies, branch names or other outside context. The optional secret `build_token` reaches the `site_build_command` step only, as `BUILD_TOKEN`.
 
 | Input | Required | Default |
 |-------|----------|---------|
@@ -127,9 +127,11 @@ Builds and deploys a project's GitHub Pages site: the static site (`site_dir` co
 | `install_command` | no | `''` |
 | `test_command` | no | `''` |
 | `coverage_path` | no | `''` |
+| `coverage_artifact_name` | no | `coverage` |
 | `deploy` | no | `true` |
 | `prebuilt` | no | `false` |
 | `artifact_name` | no | `github-pages` |
+| `artifact_retention_days` | no | `1` |
 | `approval` | no | `environment` |
 | `source` | no | `main` |
 | `scan_disable` | no | `codeql,dependency-review,actionlint` |
@@ -151,6 +153,44 @@ jobs:
       pages: write
       id-token: write
     uses: skathio/hashira/.github/workflows/pages-site.yml@v3
+```
+
+### pages-build.yml
+
+Builds a project's GitHub Pages site the way `pages-site.yml`'s `build` job does, and never deploys it: `install_command`, `site_build_command` (or a copy of `site_dir`) and `test_command`, `coverage-report` when `coverage_path` is set, `site-kit`, `docs-build` unless `docs` is false, the check of the site's `_kit/` references, and `pages-upload` of the artifact named `artifact_name`, kept `artifact_retention_days` days (1 by default, at most 90, checked before anything is built). Jobs `scan` and `build`, side by side, both with `contents: read` only: `scan` runs scan-suite's OSV and gitleaks on the run's commit and fails closed by default. It runs on any ref and event, pull requests included, with no main-only check and no approval, and builds the run's own commit.
+
+**Use it directly**: In pull request CI, Dependabot and fork pull requests included, and as a release's pre-check before its tags. The caller grants only `contents: read`, unlike a `deploy: false` call of `pages-site.yml`, whose caller must also grant `pages: write` and `id-token: write` for the skipped deploy job. A `prebuilt: true` call of `pages-site.yml` later in the same run deploys the artifact it uploaded. No secret is required; the optional `build_token` reaches the `site_build_command` step only, as `BUILD_TOKEN`. `install_command`, `site_build_command`, `test_command` and `docs_pre_build_command` are trusted input.
+
+| Input | Required | Default |
+|-------|----------|---------|
+| `site_dir` | no | `site` |
+| `site_build_command` | no | `''` |
+| `site_output` | no | `''` |
+| `docs` | no | `true` |
+| `docs_pre_build_command` | no | `''` |
+| `node_version` | no | `24` |
+| `dotnet_version` | no | `''` |
+| `install_command` | no | `''` |
+| `test_command` | no | `''` |
+| `coverage_path` | no | `''` |
+| `coverage_artifact_name` | no | `coverage` |
+| `artifact_name` | no | `github-pages` |
+| `artifact_retention_days` | no | `1` |
+| `scan_disable` | no | `codeql,dependency-review,actionlint` |
+| `scan_fail_on_findings` | no | `true` |
+
+| Secret | Required | Meaning |
+|--------|----------|---------|
+| `build_token` | no | Exposed as `BUILD_TOKEN` to the `site_build_command` step only. |
+
+No outputs.
+
+```yaml
+jobs:
+  site:
+    permissions:
+      contents: read
+    uses: skathio/hashira/.github/workflows/pages-build.yml@v3
 ```
 
 ## Composite actions
@@ -271,7 +311,7 @@ Copies the shared site kit into `<dest>/_kit/`: `tokens.css` (the landing pages'
 
 ### docs-build
 
-Builds a VitePress docs site from the repo's `docs/**/*.md`, described by `.github/pages.json` (name, base, home page, sidebar, unpublished pages, header links, `accent` and `accent_dark`, logo, `theme_css`). VitePress 1.6.4 and its lockfile live in the action and are installed with `npm ci --ignore-scripts` into `RUNNER_TEMP`, so the repo keeps no docs packages, and the build reads a staged copy of `docs/`, never `docs/` itself. Heading ids follow GitHub's slug rule, a `.md` link opens the published page, a link to an unpublished page or to a folder with no index opens it on GitHub, raw HTML and `${{ }}` render as text, and local search is on. The header's theme control has the same three states as the landing's, on the same `theme` key, and an accent below 4.5:1 against its mode's canvas prints a `::warning`. The sidebar lists `sidebar` in order (pages, groups nested up to 3 deep, and folder sections that list a folder's pages by H1, or a sidebar `pre_build_command` writes to `$DOCS_STAGE/.sidebar.json`), then every other page by path under its first H1. With more than 2 `nav` entries the header puts them in one dropdown labelled with `name`, before Docs and `home_link`, and Docs is marked active on every docs page. A link to a repo folder outside `docs/` opens it as `tree/HEAD`. A missing or unpublished `sidebar` file, a `docs/index.md` beside the home page, or an `output_dir` that already exists fails the build. Needs Node 20 or later.
+Builds a VitePress docs site from the repo's `docs/**/*.md`, described by `.github/pages.json` (name, base, home page, sidebar, unpublished pages, header links, `accent` and `accent_dark`, logo, `theme_css`). VitePress 1.6.4 and its lockfile live in the action and are installed with `npm ci --ignore-scripts` into `RUNNER_TEMP`, so the repo keeps no docs packages, and the build reads a staged copy of `docs/`, never `docs/` itself. Heading ids follow GitHub's slug rule, a `.md` link opens the published page, a link to an unpublished page or to a folder with no index opens it on GitHub, raw HTML and `${{ }}` render as text, and local search is on. The header's theme control has the same three states as the landing's, on the same `theme` key, and an accent below 4.5:1 against its mode's canvas prints a `::warning`. The sidebar lists `sidebar` in order (pages, groups nested up to 3 deep, and folder sections that list a folder's pages by H1, or a sidebar `pre_build_command` writes to `$DOCS_STAGE/.sidebar.json`), then every other page by path under its first H1. With more than 2 `nav` entries the header folds them into one dropdown labelled with `name`, before Docs and `home_link`, when they do not fit its measured width, and Docs is marked active on every docs page. A link to a repo folder outside `docs/` opens it as `tree/HEAD`. A missing or unpublished `sidebar` file, a `docs/index.md` beside the home page, or an `output_dir` that already exists fails the build. Needs Node 20 or later.
 
 **Use it directly**: When your site is built in your own job: run it after the site build and before `pages-upload`, with `output_dir` set to the `docs/` folder of the site you upload. `pre_build_command` is trusted input: it runs as shell, so never pass it values from PR titles, issue bodies, branch names or other outside context.
 

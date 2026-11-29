@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { kitReferences, check, main } = require(
+const { kitReferences, pagesBase, check, main } = require(
   path.join(__dirname, '..', '..', '.github', 'pages-site', 'lib', 'kit-refs.cjs'));
 
 function site(files) {
@@ -82,4 +82,71 @@ test('main exits 0 for a good site, 1 for a broken one or a missing folder', () 
 test('kitReferences reads past many unclosed tag openers and still finds a later reference', () => {
   const html = `${'<a '.repeat(40000)}<script src="_kit/theme.js"></script>`;
   assert.deepEqual(kitReferences(html), ['_kit/theme.js']);
+});
+
+// Absolute references under the path GitHub Pages serves the repo at, checked with --repo.
+
+test('pagesBase gives /name/ for a project repo and / for an owner.github.io repo', () => {
+  assert.equal(pagesBase('skathio/somi'), '/somi/');
+  assert.equal(pagesBase('skathio/skathio.github.io'), '/');
+  assert.equal(pagesBase('Skathio/SKATHIO.github.io'), '/');
+});
+
+test('pagesBase refuses anything but owner/name', () => {
+  for (const bad of [undefined, '', 'somi', 'a/b/c', 'own er/x', 'o/..', 'o/.', '/x', 'o/x\n::error::y']) {
+    assert.equal(pagesBase(bad), null, String(bad));
+  }
+});
+
+test('kitReferences keeps absolute _kit paths under the base and skips the rest', () => {
+  const html = '<script src="/somi/_kit/site-nav.js"></script><link href="/other/_kit/x.css"><a href="//somi/_kit/x"></a>';
+  assert.deepEqual(kitReferences(html, '/somi/'), ['/somi/_kit/site-nav.js']);
+  assert.deepEqual(kitReferences(html), [], 'without a base no absolute path is read, as before');
+});
+
+test('check reports a missing kit file named by an absolute path under the base', () => {
+  const root = site({ ...KIT, 'index.html': '<script src="/somi/_kit/site-nva.js"></script><link href="/somi/_kit/tokens.css">' });
+  const problems = check(root, '/somi/');
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /\/somi\/_kit\/site-nva\.js names no kit file/);
+  assert.deepEqual(check(root), [], 'without a base the absolute path is not checked');
+});
+
+test('check reads absolute paths from the site root on an owner.github.io site', () => {
+  const root = site({ ...KIT, 'blog/index.html': '<script src="/_kit/theme.js"></script><script src="/_kit/gone.js"></script>' });
+  const problems = check(root, '/');
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /\/_kit\/gone\.js/);
+});
+
+test('an absolute path that climbs out of the site is refused', () => {
+  const root = site({ ...KIT, 'index.html': '<script src="/somi/../../_kit/theme.js"></script>' });
+  assert.match(check(root, '/somi/').join('\n'), /resolves outside the site/);
+});
+
+test('main takes --repo, and refuses a malformed one before reading the site', () => {
+  const root = site({ ...KIT, 'index.html': '<script src="/somi/_kit/nope.js"></script>' });
+  const quiet = (fn) => { const w = process.stderr.write; const o = process.stdout.write; process.stderr.write = () => true; process.stdout.write = () => true; try { return fn(); } finally { process.stderr.write = w; process.stdout.write = o; } };
+  assert.equal(quiet(() => main([root])), 0);
+  assert.equal(quiet(() => main(['--repo', 'skathio/somi', root])), 1);
+  assert.equal(quiet(() => main(['--repo', 'skathio/other', root])), 0);
+  assert.equal(quiet(() => main(['--repo', 'not-a-repo', root])), 1);
+  assert.equal(quiet(() => main(['--repo'])), 1);
+});
+
+test('pages-site.yml and pages-build.yml run the check with --repo, so absolute /name/_kit/ paths are read', () => {
+  for (const wf of ['pages-site.yml', 'pages-build.yml']) {
+    const text = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', wf), 'utf8');
+    assert.match(text, /kit-refs\.cjs --repo "\$\{GITHUB_REPOSITORY\}" "\$\{SITE\}"/, wf);
+  }
+});
+
+test('on an owner.github.io site, a path into another repo\'s project site is not checked', () => {
+  const root = site({ ...KIT, 'blog/index.html': '', 'index.html':
+    '<link href="/hashira/_kit/tokens.css"><script src="/blog/_kit/gone.js"></script><script src="/_kit/nope.js"></script>' });
+  const problems = check(root, '/');
+  assert.equal(problems.length, 2, problems.join('\n'));
+  assert.match(problems.join('\n'), /\/blog\/_kit\/gone\.js/);
+  assert.match(problems.join('\n'), /\/_kit\/nope\.js/);
+  assert.doesNotMatch(problems.join('\n'), /hashira/);
 });
