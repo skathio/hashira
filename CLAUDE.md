@@ -15,7 +15,8 @@ that `docs-build` makes from `docs/` and `.github/pages.json`.
 - `.github/workflows/`: `npm-package-ci.yml`, `nuget-package-ci.yml` and `static-webapp-ci.yml` are the consumer-facing
   reusable CI workflows (`workflow_call`). `_self-ci.yml` is this repo's own CI. `release.yml` cuts a release (see
   Release flow). `pages-site.yml` is the consumer-facing reusable workflow that builds and deploys a project page with
-  its docs (`docs/flows/pages.md`). `site.yml` deploys hashira's own landing page and docs by calling `pages-site.yml`,
+  its docs (`docs/flows/pages.md`). `pages-build.yml` is its build-only twin: the same build inputs, jobs that hold
+  `contents: read` only, and no deploy, so a fork or Dependabot pull request can run it. `site.yml` deploys hashira's own landing page and docs by calling `pages-site.yml`,
   called from `release.yml` or run by hand.
   `homepage.yml` pings the org homepage when `.github/homepage.json` or `site/mark.svg` changes, and after a release.
 - `.github/actions/<name>/action.yml`: the composite actions. The CD halves are `npm-release`, `nuget-push` and

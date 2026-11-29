@@ -138,7 +138,7 @@ on:
         type: string
         default: environment
       source:
-        description: "What to build: 'main' (default) builds the run's own commit; 'latest-release' builds the highest vX.Y.Z tag's tree while the workflow runs from main, and fails if there is none. Any other value is refused."
+        description: "What to build: 'main' (default) builds the run's own commit; 'latest-release' builds the highest vX.Y.Z tag's tree while the workflow runs from main, and fails if there is none. An empty value, as a caller forwarding an unset input passes, is read as 'main'. Any other value is refused."
         type: string
         default: main
       scan_disable:
@@ -219,6 +219,10 @@ jobs:
             environment|merge) ;;
             *) fail "approval must be 'environment' or 'merge', not '${APPROVAL}'." ;;
           esac
+          # A caller that forwards its own dispatch input as `source` passes '' when it is
+          # reached by workflow_call or another event with no such input; an explicit value
+          # replaces the default, so '' is read as the default here and in `source`.
+          SOURCE="${SOURCE:-main}"
           case "${SOURCE}" in
             main|latest-release) ;;
             *) fail "source must be 'main' or 'latest-release', not '${SOURCE}'." ;;
@@ -298,7 +302,8 @@ jobs:
             tags=""
           fi
           latest="$(awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' <<< "${tags}" | sort -V | tail -n 1)"
-          case "${SOURCE}" in
+          # '' is the default, main, as in `check`.
+          case "${SOURCE:-main}" in
             main)
               sha="${SHA}"
               ref="${REF_NAME}"
@@ -575,7 +580,7 @@ jobs:
       - name: Check the site's kit references
         env:
           SITE: ${{ steps.site.outputs.output }}
-        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}"
+        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}" --label pages-site
       - name: Upload the Pages artifact
         uses: ./.hashira/.github/actions/pages-upload
         with:

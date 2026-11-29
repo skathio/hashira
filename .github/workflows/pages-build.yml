@@ -339,7 +339,7 @@ jobs:
       - name: Check the site's kit references
         env:
           SITE: ${{ steps.site.outputs.output }}
-        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}"
+        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}" --label pages-build
       - name: Upload the Pages artifact
         uses: ./.hashira/.github/actions/pages-upload
         with:

@@ -303,7 +303,10 @@ because the artifact expired before the approval, recover with a hand run of
 released tag's tree, not `main`'s, which may already hold changes the
 release does not, and waits at `gate` as usual. A hand run with the default
 `source: main` would publish `main` as the release's site. Give the
-caller's `workflow_dispatch` a `source` input for this:
+caller's `workflow_dispatch` a `source` input for this. A run with no such
+input, such as a `workflow_call` from the release workflow, reads
+`inputs.source` as `''`; `pages-site.yml` takes an empty `source` as `main`
+(from v3.5.1), and the `|| 'main'` below says so for older pins:
 
 ```yaml
 on:
@@ -321,7 +324,7 @@ jobs:
       id-token: write
     uses: skathio/hashira/.github/workflows/pages-site.yml@v3
     with:
-      source: ${{ inputs.source }}
+      source: ${{ inputs.source || 'main' }}
 ```
 
 ### What is built
@@ -681,7 +684,10 @@ into `/_kit/` or into a folder the site holds). A file site-kit does not ship
 fails the build. An absolute path to another site, such as
 `/hashira/_kit/tokens.css` from the `<owner>.github.io` site, or under a
 custom domain's own path, is not checked, since the build cannot know what is
-served there.
+served there. On a project site, an absolute `_kit/` path under another
+`/<name>/`, as a renamed repo's pages may still name the old one, gets a
+warning in the build log instead of passing silently, and one that differs
+from `/<repo>/` only in case is checked and warned about.
 
 The kit is where the landing's colours come from. A page that loads
 `_kit/tokens.css` and sets none of its own gets every colour from it, so a
@@ -760,13 +766,22 @@ child replaces the logo and name inside the brand link (the link and its
 fallback a plain link to the site root, so the page has a way home if the
 script fails to load. Until the element is defined, `tokens.css` centres the
 fallback in the reserved bar where the brand will sit, and hides the
-`slot="brand"` child, so the name does not show twice.
+`slot="brand"` child, so the name does not show twice. That rule lives in
+`tokens.css`, so a page whose `_kit/` fails to load shows the brand child
+and the fallback both. To keep the name once even then, repeat the rule in
+the page's own `<head>`:
 
-An extra `<a>` takes the colour and hover colour of the `nav` links even on
-a page whose own `a` or `a:hover` rule (`a{color:inherit}`, say) would
-outrank the shadow DOM's `::slotted(a)`: `tokens.css` sets them from the
-page's side, one step above a bare `a` rule. A class you put on the extra,
-or any rule more specific than `site-nav > a`, still wins.
+```html
+<style>site-nav:not(:defined) > [slot=brand] { display: none; }</style>
+```
+
+An extra `<a>` takes the colour, hover colour and no underline of the `nav`
+links even on a page whose own `a` or `a:hover` rule (`a{color:inherit}` or
+`a:hover{text-decoration:underline}`, say) would outrank the shadow DOM's
+`::slotted(a)`: `tokens.css` sets them from the page's side, one step above
+a bare `a` or `a:hover` rule. A `slot="fallback"` link, or a link inside a
+`slot="fallback"` child, gets the brand's colours the same way. A class you
+put on the link, or any rule more specific than `site-nav > a`, still wins.
 
 ```html
 <site-nav role="navigation" aria-label="Site" docs="docs/">
@@ -856,7 +871,7 @@ only when you move the pin.
 | `artifact_name` | string | `github-pages` | Name of the Pages artifact the build uploads and the deploy deploys. |
 | `artifact_retention_days` | number | `1` | Days the uploaded Pages artifact is kept, from 1 to 90. Raise it when a `prebuilt` call deploys it after an approval that can take longer than a day. |
 | `approval` | string | `environment` | `environment` waits for `production` at `gate`; `merge` deploys `main` with no `gate` on push, schedule and repository_dispatch runs only. |
-| `source` | string | `main` | `main` builds the run's commit; `latest-release` builds the highest `vX.Y.Z` tag's tree. |
+| `source` | string | `main` | `main` builds the run's commit; `latest-release` builds the highest `vX.Y.Z` tag's tree. An empty value is read as `main`. |
 | `scan_disable` | string | `codeql,dependency-review,actionlint` | Comma-separated scan-suite scans the `scan` job skips. CodeQL never runs there: it needs `security-events: write`. |
 | `scan_fail_on_findings` | boolean | `true` | Fail `scan`, before `gate`, on findings or a scanner error. `false` reports them and goes on. |
 

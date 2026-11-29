@@ -413,7 +413,8 @@ jobs:
             tests/pages-site/pages-hardening.test.js tests/pages-site/review-svg-and-ignore.test.js \
             tests/pages-site/artifact-retention.test.js tests/pages-site/retention-recovery.test.js tests/pages-site/recovery-source.test.js \
             tests/pages-site/build-only-mode.test.js tests/pages-site/build-only-parity.test.js \
-            tests/pages-site/coverage-artifact-name.test.js tests/pages-site/coverage-artifact-checks.test.js
+            tests/pages-site/coverage-artifact-name.test.js tests/pages-site/coverage-artifact-checks.test.js \
+            tests/pages-site/empty-source.test.js tests/pages-site/adopter-v351.test.js
 
   release-logic-unit-tests:
     name: release-logic-unit-tests

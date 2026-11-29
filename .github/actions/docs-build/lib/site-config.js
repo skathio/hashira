@@ -59,20 +59,28 @@ function indexRewrite(config, pages) {
   return { [home]: INDEX };
 }
 
+// A sidebar label may be a dotted name (a namespace such as `Acme.Jobs.Postgres`), which holds
+// no break opportunity, so the sidebar CSS's overflow-wrap would split it mid-word. A <wbr>
+// after each dot inside a name lets it wrap at the dots first. `html` is escaped label text.
+const breakAtDots = (html) => html.replace(/\.(?=[^\s.<])/g, '.<wbr>');
+
 const pageLink = (md, rewrites) => `/${(Object.hasOwn(rewrites, md) ? rewrites[md] : md).replace(/(index)?\.md$/, '')}`;
 
 // The sidebar entries in order, then every other published page by path under its first H1.
 // config.sidebar is pages.json's, or the one pre_build_command generated. A group keeps its
 // entries; a folder section lists the pages under its dir, in path order under their H1, that
 // no page entry and no earlier folder section lists. Labels are HTML-escaped: VitePress
-// renders sidebar text as HTML.
+// renders sidebar text as HTML, which also lets breakAtDots add <wbr>.
 function sidebarItems(config, pages, stage, rewrites) {
   const { sidebar } = config;
   const named = sidebarFiles(sidebar);
   const missing = named.filter((f) => !pages.includes(f));
   if (missing.length) fail(`sidebar files missing from the docs after pre_build_command: ${missing.join(', ')}`);
   const listed = new Set(named);
-  const page = (f) => ({ text: h1Label(fs.readFileSync(path.join(stage, f), 'utf8'), escapeHtml(f)), link: pageLink(f, rewrites) });
+  const page = (f) => {
+    const h1 = h1Label(fs.readFileSync(path.join(stage, f), 'utf8'), null);
+    return { text: h1 === null ? escapeHtml(f) : breakAtDots(h1), link: pageLink(f, rewrites) };
+  };
   const folder = (dir) => {
     const prefix = dir.replace(/\/?$/, '/');
     const found = pages.filter((f) => f.startsWith(prefix) && !listed.has(f));
@@ -81,9 +89,9 @@ function sidebarItems(config, pages, stage, rewrites) {
     return found.map(page);
   };
   const render = (entry) => {
-    if (entry.file) return { text: escapeHtml(entry.label), link: pageLink(entry.file, rewrites) };
+    if (entry.file) return { text: breakAtDots(escapeHtml(entry.label)), link: pageLink(entry.file, rewrites) };
     const collapsed = typeof entry.collapsed === 'boolean' ? { collapsed: entry.collapsed } : {};
-    return { text: escapeHtml(entry.label), ...collapsed, items: entry.items ? entry.items.map(render) : folder(entry.dir) };
+    return { text: breakAtDots(escapeHtml(entry.label)), ...collapsed, items: entry.items ? entry.items.map(render) : folder(entry.dir) };
   };
   const items = sidebar.map(render);
   return [...items, ...pages.filter((f) => !listed.has(f)).map(page)];

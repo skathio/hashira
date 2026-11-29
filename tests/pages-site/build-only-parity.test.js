@@ -29,10 +29,12 @@ const SITE = load('pages-site.yml');
 const BUILD = load('pages-build.yml');
 const callOf = (doc) => (doc.on ?? doc[true]).workflow_call;
 
-// pages-site.yml's steps as pages-build.yml would hold them: its errors say `pages-build:`, and
-// it checks out the run's own commit, so the caller checkout names no `ref` from `source`.
+// pages-site.yml's steps as pages-build.yml would hold them: its errors, and the kit check's
+// `--label`, say `pages-build`, and it checks out the run's own commit, so the caller checkout
+// names no `ref` from `source`.
 function asBuildOnly(steps) {
-  const renamed = JSON.parse(JSON.stringify(steps).replace(/pages-site: /g, 'pages-build: '));
+  const renamed = JSON.parse(JSON.stringify(steps).replace(/pages-site: /g, 'pages-build: ')
+    .replace(/--label pages-site\b/g, '--label pages-build'));
   for (const step of renamed) {
     if (step.with && step.with.ref === '${{ needs.source.outputs.sha }}') delete step.with.ref;
   }

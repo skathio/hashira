@@ -7,6 +7,54 @@ inputs are only added, with defaults that keep earlier behaviour. Callers pin
 `@v3`, which moves to each v3 release. Releases before 3.4.0 are described in
 their [GitHub Releases](https://github.com/skathio/hashira/releases).
 
+## [3.5.1] - 2026-11-29
+
+### Fixed
+
+- `pages-site.yml`: an empty `source` is read as the default, `main`,
+  instead of being refused. A site workflow that forwards its dispatch input
+  as `source: ${{ inputs.source }}` passes `''` when it is reached by
+  `workflow_call` (the build-once release), so its release deploy failed at
+  `check`. Any other value is still refused. The latest-release recovery
+  example in `docs/flows/pages.md` now passes
+  `${{ inputs.source || 'main' }}`, which also works on v3.5.0.
+- `docs-build`: a dotted sidebar label, such as a namespace used as a group
+  name (`Acme.Jobs.Postgres`), wraps at its dots instead of mid-word; only a
+  part too long for a line of its own is still split. v3.5.0's wrap of long
+  labels broke such group names mid-word at about 1024px.
+- `site-kit`: the kit's hover rule for an extra link inside `<site-nav>` also
+  sets `text-decoration: none`, so a page's own `a:hover` underline no longer
+  wins, and a `slot="fallback"` link (or a link inside a `slot="fallback"`
+  child) gets the brand's colours, `--ink` and `--accent` on hover, the same
+  way.
+- `pages-site.yml` and `pages-build.yml`: the kit-reference check warns about
+  an absolute `_kit/` path that is not under the repo's Pages base, such as a
+  renamed repo's old `/<name>/`, instead of passing it silently, and checks
+  one that differs from the base only in case as this site's, with a
+  warning. In `pages-build.yml` runs its log lines start with `pages-build:`,
+  not `pages-site:`.
+- `docs/flows/pages.md`: a page that must not show its name twice when
+  `_kit/` itself fails to load repeats the kit's `slot="brand"` rule in its
+  own `<style>`, as shown there.
+
+### Changed in 3.5.0, described here
+
+v3.5.0's notes left out two `tokens.css` changes that reach every `@v3`
+page:
+
+- Before `<site-nav>` is defined, the element is a flex row (`display:
+  flex`, `align-items: center`, `gap: var(--nav-gap)`) instead of a block,
+  so its `slot="fallback"` children sit where the defined bar's brand sits,
+  spaced by the kit's gap. A page that spaced its fallback links itself,
+  with a `margin` or its own `gap`, now gets both: drop its own spacing, or
+  set `site-nav:not(:defined) { gap: 0 }` after `tokens.css` to keep it.
+- Extra links inside `<site-nav>` take the kit's colour and hover colour
+  from the page's side, above a bare `a` or `a:hover` rule, and from 3.5.1
+  no underline on hover. A page that wants its nav links underlined on
+  hover gives them a class, or a rule more specific than `site-nav > a`,
+  such as `site-nav > a.ext:hover { text-decoration: underline }`; a page
+  that only removed its own underline or colour there can drop that rule.
+
 ## [3.5.0] - 2026-11-29
 
 ### Added
