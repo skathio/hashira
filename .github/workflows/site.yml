@@ -14,7 +14,10 @@
 # commit holds the highest vX.Y.Z tag. It is called from this repo (`./`), so its
 # `job.workflow_sha` is this run's commit and the kit and docs-build come from the same commit
 # as the pages they build. A deploy that fails after the release's tags are pushed is not
-# retried here: re-run this workflow by hand, approved in `production`.
+# retried here: re-run all jobs of the release run, which build and deploy the released commit
+# with the approval that run already holds ("Re-run failed jobs" works too within a day, while
+# the Pages artifact the green build uploaded is still kept). A hand run of this workflow builds
+# main, which may already hold changes the release does not.
 name: site
 
 on:

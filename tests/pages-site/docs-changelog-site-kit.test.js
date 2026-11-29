@@ -348,11 +348,19 @@ function interfaceNames(rel) {
   return groups.flatMap((g) => Object.keys(g ?? {}));
 }
 
-test('the 3.4.0 entry names every input, secret and output added since v3.3.0', () => {
-  const entry = changelogEntry();
+// The entries above 3.4.0's: a name added after 3.4.0 is named in the release that added it.
+function laterEntries() {
+  const md = readRepo('CHANGELOG.md');
+  const first = md.search(/^## \[/m);
+  const start = md.search(/^## \[3\.4\.0\]/m);
+  return first >= 0 && start > first ? md.slice(first, start) : '';
+}
+
+test('the 3.4.0 entry, or a later one, names every input, secret and output added since v3.3.0', () => {
+  const entries = `${changelogEntry()}${laterEntries()}`;
   const missing = Object.entries(V330).flatMap(([rel, before]) => interfaceNames(rel)
-    .filter((n) => !before.includes(n) && !entry.includes(`\`${n}\``)).map((n) => `${rel}: ${n}`));
-  assert.deepEqual(missing, [], 'the 3.4.0 entry does not name these as code');
+    .filter((n) => !before.includes(n) && !entries.includes(`\`${n}\``)).map((n) => `${rel}: ${n}`));
+  assert.deepEqual(missing, [], 'no CHANGELOG entry since 3.3.0 names these as code');
 });
 
 test('the 3.4.0 entry names each change the request lists', () => {

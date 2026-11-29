@@ -7,7 +7,63 @@ inputs are only added, with defaults that keep earlier behaviour. Callers pin
 `@v3`, which moves to each v3 release. Releases before 3.4.0 are described in
 their [GitHub Releases](https://github.com/skathio/hashira/releases).
 
-## [3.4.0] - Unreleased
+## [3.5.0] - 2026-11-29
+
+### Added
+
+- `pages-build.yml`: a reusable workflow that builds, scans, checks and
+  uploads the Pages site and never deploys it. Its jobs hold `contents: read`
+  only, so its caller grants only that, and a pull request from a fork or
+  from Dependabot, whose token is read-only, can start it. It takes
+  `pages-site.yml`'s build inputs with the same defaults and none of the
+  deploy ones. `pages-site.yml` with `deploy: false` works as before, and
+  still needs `pages: write` and `id-token: write` from its caller, because
+  GitHub checks the skipped `deploy` job's grants before the run starts.
+- `pages-site.yml` and `pages-build.yml`: `artifact_retention_days` (number,
+  default `1`, today's retention) sets how many days, from 1 to 90, the
+  uploaded Pages artifact is kept. A build-once release (a build-only call
+  before the approval, a `prebuilt: true` call after it) whose approval can
+  take longer than a day gives its first call more days, so the artifact is
+  still there to deploy. Any other value is refused before the approval.
+- `pages-site.yml` and `pages-build.yml`: `coverage_artifact_name` (string,
+  default `coverage`, today's name) names the artifact coverage-report uploads
+  the `coverage_path` file as, so a caller whose run already uploads a
+  `coverage` artifact (from `npm-package-ci.yml`, say) no longer clashes with
+  it. With `coverage_path` set on a call that builds (not `prebuilt: true`),
+  an empty name or one equal to `artifact_name` is refused before the
+  approval.
+
+### Fixed
+
+- `pages-site.yml` and `pages-build.yml`: the kit-reference check also reads
+  absolute paths under the path GitHub Pages serves the repo at
+  (`/<repo>/_kit/...`, or `/_kit/...` for an `<owner>.github.io` repo), so a
+  typo there fails the build instead of shipping a page with no header.
+- `docs-build`: a long unbreakable sidebar label, such as a type name, wraps
+  at every nesting level instead of being cut off.
+- `docs-build`: past 2 nav entries the docs header shows the links one by one
+  while they fit the bar, and folds them into the site-name dropdown only when
+  its measured width is too small, as `<site-nav>` does. Before the page's
+  script runs, and without script, the dropdown shows as before. A browser
+  without `:has()` still hides the dropdown in the phone menu.
+- `site-kit`: before `<site-nav>` is defined, `tokens.css` centres its
+  `slot="fallback"` children vertically in the reserved bar, so they no
+  longer jump when the kit renders, and hides a `slot="brand"` child, so the
+  name no longer shows twice without script.
+- `site-kit`: an extra link inside `<site-nav>` takes the kit's colour and
+  hover colour even on a page whose own `a` or `a:hover` rule outranks the
+  shadow DOM's `::slotted(a)`: `tokens.css` sets them from the page's side.
+- `docs/flows/pages.md`: a build-once release whose site deploy fails after
+  its tags is recovered with a hand run of `pages-site.yml` with
+  `source: latest-release`, which deploys the released tag's tree. The
+  default `source: main` would publish `main` as the release's site.
+- `docs/flows/pages.md`: says that `released: true` accepts any workflow run
+  on `main` that holds an approved `production` review, not only the release
+  workflow, and when to keep a `github.workflow_ref` check in the caller; and
+  that a landing page built without `_kit/` is unstyled unless it gives its
+  tokens fallbacks.
+
+## [3.4.0] - 2026-11-27
 
 ### Security
 
@@ -166,4 +222,5 @@ their [GitHub Releases](https://github.com/skathio/hashira/releases).
 - `docs-build`: the built-page check no longer rejects `.bmp` images or
   small inlined `.ico` and `.bmp` images.
 
+[3.5.0]: https://github.com/skathio/hashira/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/skathio/hashira/compare/v3.3.0...v3.4.0

@@ -51,7 +51,7 @@ tests run on every pull request and that deploys on each push to `main`.
 |---|---|---|
 | What runs | `check`, `source`, `scan` (OSV and gitleaks), `gate`, `build` (`install_command`, `site_build_command`, `test_command`, then `site-kit`, `docs-build` and `pages-upload`) and `deploy` (`pages-deploy`), all in the one call | `setup`, `build-and-upload` (`npm ci`, `build_command`, `site-kit` with `site_kit: true`, `pages-upload`), `test` (`test_command`, coverage), `scan-suite` (OSV, gitleaks, actionlint, dependency-review, CodeQL when enabled), `quality-gate` and `passed`; the deploy is the caller's own `deploy` job running `pages-deploy` |
 | Events | `workflow_dispatch` (waits at `gate`), a `workflow_call` from a release with `released: true`, `push` to `main` with `approval: merge`; `pull_request` and any other ref only with `deploy: false` (build, no deploy) | `pull_request` (CI only; `pages-deploy` refuses it), `push` to `main` and `workflow_dispatch` (CI, then the caller's `deploy` job) |
-| Caller grants | `contents: read`, `pages: write`, `id-token: write`, with `deploy: false` too (GitHub checks the grants of every job of a called workflow before the run starts, the skipped `deploy` included) | `ci` job: `contents: read`, `pull-requests: write`, `security-events: write`, no `id-token`; `deploy` job: `pages: write`, `id-token: write` |
+| Caller grants | `contents: read`, `pages: write`, `id-token: write`, with `deploy: false` too (GitHub checks the grants of every job of a called workflow before the run starts, the skipped `deploy` included); the build-only `pages-build.yml` needs `contents: read` only | `ci` job: `contents: read`, `pull-requests: write`, `security-events: write`, no `id-token`; `deploy` job: `pages: write`, `id-token: write` |
 | Where the build runs | `build`, with `contents: read` only | `build-and-upload`, with `contents: read` only |
 | Approval | the `production` environment at `gate`, or the release's own approval | the `github-pages` environment's reviewers, on the caller's `deploy` job |
 
@@ -105,6 +105,17 @@ is built or deployed. So callers no longer need their own guard, such as a
 `workflow_dispatch` input forwarded as `released` cannot skip the approval.
 The release job that passes `production` must run in the same workflow run,
 before the call.
+
+What the check proves is narrower than "this is the release workflow": it
+accepts any workflow run on `main` that holds an approved `production`
+review, whichever workflow file that run belongs to and whatever the
+approval was for. Every workflow on `main` that has a job in `production`
+can therefore deploy with `released: true` once that job is approved. That is
+safe while `production` is approved only by the people who would approve the
+release, and the deploy still goes out only while the commit holds the
+highest `vX.Y.Z` tag. If you want only your release workflow to pass
+`released`, keep a `github.workflow_ref` check in your caller as well, as
+hashira's own `site.yml` does.
 
 ```yaml
   site:
@@ -189,16 +200,37 @@ jobs:
 
 ### Build only, in pull requests and release pre-checks
 
-`deploy: false` runs `check`, `source`, `scan` and `build` on any ref and
-event, pull requests included: there is no main-only check, no `gate` and
-no deploy. The build adds the kit and the docs, checks the kit references
-and uploads the artifact, so a pull request sees the same build, scan and
-checks the deploy will run:
+`pages-build.yml` builds the site and never deploys it. Its `build` job runs
+the same steps as `pages-site.yml`'s `build` (the install, build and test
+commands, `site-kit`, `docs-build`, the kit-reference check and
+`pages-upload`), and its `scan` job runs the same OSV and gitleaks scan, on
+the run's own commit, on any ref and event, pull requests included. No job
+of it holds more than `contents: read`, so the caller grants only
+`contents: read`, and a pull request from a fork or from Dependabot, which
+gets a read-only token, can start it. It requires no secret. For a build
+these steps do not fit, see [Your own build](#your-own-build):
 
 ```yaml
 on:
   pull_request:
 
+jobs:
+  site:
+    permissions:
+      contents: read
+    uses: skathio/hashira/.github/workflows/pages-build.yml@v3
+```
+
+It takes `pages-site.yml`'s build inputs with the same defaults (section 5),
+and none of the deploy ones (`released`, `deploy`, `prebuilt`, `approval`,
+`source`): it always builds the run's own commit.
+
+`deploy: false` on `pages-site.yml` still works as before: it runs `check`,
+`source`, `scan` and `build` on any ref and event with no main-only check,
+no `gate` and no deploy. But its caller's job must still name all three
+grants:
+
+```yaml
 jobs:
   site:
     permissions:
@@ -210,37 +242,33 @@ jobs:
       deploy: false
 ```
 
-The caller's job still names all three grants. GitHub checks, before a run
-starts, that the calling job grants what every job of the called workflow
-asks for, the skipped `deploy` job included, and refuses the run otherwise
-("The nested job 'deploy' is requesting ..."). The grants go no further
-than that check: `build`, the one job that runs the pull request's
-commands, declares `contents: read` and gets nothing else, and no job that
-holds `pages` or `id-token` runs. A pull request from a fork or from
-Dependabot gets a read-only token whatever the caller declares, so GitHub
-may refuse to start such a run; for those, build with `site-kit`,
-`docs-build` and `pages-upload` in a job of your own
-([Your own build](#your-own-build)).
+GitHub checks, before a run starts, that the calling job grants what
+every job of the called workflow asks for, the skipped `deploy` job
+included, and refuses the run otherwise ("The nested job 'deploy' is
+requesting ..."). The grants go no further than that check (`build`
+declares `contents: read` and gets nothing else), but a read-only token
+cannot pass it, so GitHub may refuse a fork or Dependabot run. Use
+`pages-build.yml` there.
 
 A release can build once and deploy that artifact after its approval: a
-`deploy: false` call before the release job builds, checks and uploads the
-site, and a second call with `prebuilt: true` after it deploys the
-artifact named `artifact_name` from the same run, without building again
-(`site-kit`, `docs-build` and `pages-upload` do not run). Give the two
-calls the same `artifact_name`, and make the second call wait for the first
-through `needs:`:
+`pages-build.yml` call before the release job builds, scans, checks and
+uploads the site, and a `pages-site.yml` call with `prebuilt: true` after it
+deploys the artifact named `artifact_name` from the same run, without
+building again (`site-kit`, `docs-build` and `pages-upload` do not run).
+Give the two calls the same `artifact_name`, and make the second call wait
+for the first through `needs:`. The artifact is kept
+`artifact_retention_days` days, 1 by default, so give the first call as many
+days as the approval can take:
 
 ```yaml
 jobs:
   site-check:
     permissions:
       contents: read
-      pages: write    # for the skipped deploy job
-      id-token: write # for the skipped deploy job
-    uses: skathio/hashira/.github/workflows/pages-site.yml@v3
+    uses: skathio/hashira/.github/workflows/pages-build.yml@v3
     with:
-      deploy: false
       artifact_name: site
+      artifact_retention_days: 7 # the approval can wait up to a week
   publish:
     needs: site-check
     environment: production
@@ -258,13 +286,43 @@ jobs:
       artifact_name: site
 ```
 
-Put a `deploy: false` call, or your own `scan-suite` step with OSV and
-gitleaks and `fail_on_findings: 'true'`, in a job the tagging job `needs`,
-as `site-check` is above. `scan` fails closed, and a release whose only
+A `deploy: false` call of `pages-site.yml` in place of `site-check` does the
+same, with the three grants.
+
+Put a `pages-build.yml` call, a `deploy: false` call, or your own
+`scan-suite` step with OSV and gitleaks and `fail_on_findings: 'true'`, in a
+job the tagging job `needs`, as `site-check` is above. `scan` fails closed, and a release whose only
 scan runs after its tags are pushed would be left tagged with no site
 deployed. The `released: true` call scans again; if that scan finds
 something new, fix it and run the site deploy by hand, which waits at
 `gate` as usual.
+
+When the `released: true` call fails after the tags are pushed, for example
+because the artifact expired before the approval, recover with a hand run of
+`pages-site.yml` with `source: latest-release`. It builds and deploys the
+released tag's tree, not `main`'s, which may already hold changes the
+release does not, and waits at `gate` as usual. A hand run with the default
+`source: main` would publish `main` as the release's site. Give the
+caller's `workflow_dispatch` a `source` input for this:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        type: choice
+        options: [main, latest-release]
+        default: main
+jobs:
+  site:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: skathio/hashira/.github/workflows/pages-site.yml@v3
+    with:
+      source: ${{ inputs.source }}
+```
 
 ### What is built
 
@@ -283,7 +341,10 @@ the count.
 `install_command` runs before `site_build_command`, and `test_command` after
 it, before the kit and the docs are added; a non-zero exit of either fails
 the build. `coverage_path` names the coverage file `test_command` writes,
-which coverage-report adds to the build's summary.
+which coverage-report adds to the build's summary and uploads as the
+artifact `coverage_artifact_name`, `coverage` by default. Give it another
+name when your run already uploads a `coverage` artifact of its own, since
+two artifacts of one run cannot share a name.
 
 A build that needs a token, such as one that reads a private package, gets
 it through the opt-in `build_token` secret, which pages-site exposes as
@@ -397,9 +458,12 @@ level and inside a `sidebar` entry (a group's or a folder section's too), a
   one from 768px up and folds them into its menu only below that, so a long
   row would scroll the page sideways at tablet widths. With up to 2 `nav`
   entries the header holds them, Docs and `home_link` one by one, as before.
-  With 3 or more it holds one dropdown labelled with `name`, which lists the
-  `nav` entries, followed by Docs and `home_link`; a long `name` is cut
-  short with an ellipsis in the dropdown's button. Docs is marked as the
+  With 3 or more the header measures its width in the browser: while the
+  entries fit they show one by one, and when they do not they fold into one
+  dropdown labelled with `name`, followed by Docs and `home_link`; a long
+  `name` is cut short with an ellipsis in the dropdown's button. Until the
+  page's script has measured, and without script, the dropdown shows. The
+  phone menu below 768px lists the entries one by one. Docs is marked as the
   current section on every docs page. Keep `name` short, since the site title
   shows it in full: with 8 `nav` entries the header fits from 768px up with a
   `name` of up to about 20 characters and a short `home_link` label, such as
@@ -610,6 +674,26 @@ After its first render the element sets a `ready` attribute and fires
 The site must not hold a `_kit` or a `docs` folder of its own: the build
 fails rather than write over either.
 
+The build checks every `src` and `href` that names a `_kit/` file: a relative
+one, and an absolute one under the path GitHub Pages serves the repo at
+(`/<repo>/_kit/site-nav.js`, or, for an `<owner>.github.io` repo, a path
+into `/_kit/` or into a folder the site holds). A file site-kit does not ship
+fails the build. An absolute path to another site, such as
+`/hashira/_kit/tokens.css` from the `<owner>.github.io` site, or under a
+custom domain's own path, is not checked, since the build cannot know what is
+served there.
+
+The kit is where the landing's colours come from. A page that loads
+`_kit/tokens.css` and sets none of its own gets every colour from it, so a
+build without the kit (a local preview of `site/` alone, or your own build
+that skips `site-kit`) shows the page unstyled, apart from what the page sets
+itself. To preview it styled, copy the kit in first (see
+[Local preview](#local-preview)). To keep a page readable without the kit,
+give each token you use a fallback, such as
+`body{background:var(--canvas, Canvas);color:var(--ink, CanvasText)}`: the
+system colours `Canvas` and `CanvasText` follow the visitor's light or dark
+setting, and the kit's values take over whenever `tokens.css` loads.
+
 An org-root site, the `<owner>.github.io` repo served at `/`, must reserve
 `_kit` at its root: no page, route or folder of its own named `_kit`, and
 no project repo named `_kit` with Pages on, since GitHub serves that repo at
@@ -674,7 +758,15 @@ child replaces the logo and name inside the brand link (the link and its
 `root` href stay the kit's), and a `slot="fallback"` child shows only until
 `site-nav.js` defines the element, and is never slotted after. Give the
 fallback a plain link to the site root, so the page has a way home if the
-script fails to load.
+script fails to load. Until the element is defined, `tokens.css` centres the
+fallback in the reserved bar where the brand will sit, and hides the
+`slot="brand"` child, so the name does not show twice.
+
+An extra `<a>` takes the colour and hover colour of the `nav` links even on
+a page whose own `a` or `a:hover` rule (`a{color:inherit}`, say) would
+outrank the shadow DOM's `::slotted(a)`: `tokens.css` sets them from the
+page's side, one step above a bare `a` rule. A class you put on the extra,
+or any rule more specific than `site-nav > a`, still wins.
 
 ```html
 <site-nav role="navigation" aria-label="Site" docs="docs/">
@@ -758,9 +850,11 @@ only when you move the pin.
 | `install_command` | string | `''` | Shell command run from the repo root before `site_build_command`, such as `npm ci`. Trusted input. |
 | `test_command` | string | `''` | Shell command run after `site_build_command`, before the kit and the docs are added. A non-zero exit fails the build. Trusted input. |
 | `coverage_path` | string | `''` | Coverage file `test_command` writes, added to the build's summary by coverage-report. Empty reports none. |
+| `coverage_artifact_name` | string | `coverage` | Name of the workflow artifact coverage-report uploads the `coverage_path` file as. Set another name when the caller's run already uploads a `coverage` artifact. With `coverage_path` set, on a call that builds (not `prebuilt: true`), it must not be empty or equal `artifact_name`. |
 | `deploy` | boolean | `true` | `false` builds, checks and uploads on any ref and event, pull requests included, with no main-only check, no `gate` and no deploy. |
 | `prebuilt` | boolean | `false` | Deploy the `artifact_name` artifact an earlier job of the run uploaded, without building. Needs `deploy: true`. |
 | `artifact_name` | string | `github-pages` | Name of the Pages artifact the build uploads and the deploy deploys. |
+| `artifact_retention_days` | number | `1` | Days the uploaded Pages artifact is kept, from 1 to 90. Raise it when a `prebuilt` call deploys it after an approval that can take longer than a day. |
 | `approval` | string | `environment` | `environment` waits for `production` at `gate`; `merge` deploys `main` with no `gate` on push, schedule and repository_dispatch runs only. |
 | `source` | string | `main` | `main` builds the run's commit; `latest-release` builds the highest `vX.Y.Z` tag's tree. |
 | `scan_disable` | string | `codeql,dependency-review,actionlint` | Comma-separated scan-suite scans the `scan` job skips. CodeQL never runs there: it needs `security-events: write`. |
@@ -768,6 +862,30 @@ only when you move the pin.
 
 `pages-site.yml` has no outputs. It takes one optional secret, `build_token`,
 exposed as `BUILD_TOKEN` to the `site_build_command` step only.
+
+### `pages-build.yml` inputs
+
+The build-only workflow takes these inputs of `pages-site.yml`, with the
+same types, defaults and meaning, and the same optional `build_token`
+secret. It has no outputs; the artifact it uploads is its result.
+
+| Input | Type | Default | Meaning |
+|-------|------|---------|---------|
+| `site_dir` | string | `site` | Repo-relative folder holding the static site. |
+| `site_build_command` | string | `''` | Shell command that builds the site into `site_output`. Trusted input. |
+| `site_output` | string | `''` | Repo-relative folder the built site is in. Empty means `site_dir`. |
+| `docs` | boolean | `true` | Build the docs into `<site_output>/docs`. |
+| `docs_pre_build_command` | string | `''` | Shell command run before VitePress. Trusted input. |
+| `node_version` | string | `24` | Node version for `setup-node`. |
+| `dotnet_version` | string | `''` | .NET SDK version. Empty installs none. |
+| `install_command` | string | `''` | Shell command run before `site_build_command`. Trusted input. |
+| `test_command` | string | `''` | Shell command run after `site_build_command`. Trusted input. |
+| `coverage_path` | string | `''` | Coverage file `test_command` writes, added to the build's summary. |
+| `coverage_artifact_name` | string | `coverage` | Name of the artifact the coverage file is uploaded as. Not empty, and not `artifact_name`, when `coverage_path` is set. |
+| `artifact_name` | string | `github-pages` | Name of the uploaded Pages artifact, which a `prebuilt: true` call of `pages-site.yml` later in the run deploys. |
+| `artifact_retention_days` | number | `1` | Days the artifact is kept, from 1 to 90, checked before anything is built. |
+| `scan_disable` | string | `codeql,dependency-review,actionlint` | Comma-separated scan-suite scans the `scan` job skips. CodeQL never runs there. |
+| `scan_fail_on_findings` | boolean | `true` | Fail `scan` on findings or a scanner error. |
 
 ### `docs-build` inputs and outputs
 
@@ -821,6 +939,8 @@ the upload (the whole workflow is
 | `deploy` | `pages: write`, `id-token: write` | `actions/deploy-pages` and its OIDC token. |
 
 The caller's job grants all three; a called workflow's jobs get no more.
+`pages-build.yml` has only a `scan` and a `build` job, each with
+`contents: read`, so its caller grants only that.
 
 `deploy` runs `pages-deploy` from a SHA pin of its own, not from the commit
 the workflow was called at: it holds no `contents` grant, so it cannot
@@ -894,14 +1014,17 @@ and stops the build before anything is deployed.
 | `pre_build_command exited with code <n>.` / `site_build_command exited with code <n>.` | A build command failed. |
 | `'<site_output>/docs' already exists after the site build` | The site holds its own `docs` or `_kit` folder. |
 | `site-kit: '<dest>/_kit' already exists` | The kit would replace the site's own `_kit`. |
-| `pages-site: deploys main only; this run is on <ref>.` | A run on another branch, refused before the approval. Use `deploy: false` to build without deploying. |
+| `pages-site: deploys main only; this run is on <ref>.` | A run on another branch, refused before the approval. Use `pages-build.yml` or `deploy: false` to build without deploying. |
 | `pages-site: approval must be 'environment' or 'merge', not '<value>'.` / `source must be 'main' or 'latest-release', not '<value>'.` | An unknown `approval` or `source`, refused before anything is built. |
+| `pages-site: coverage_artifact_name must not be empty when coverage_path is set.` | An empty name would upload the coverage file as upload-artifact's `artifact`. Refused before the approval. |
+| `pages-site: coverage_artifact_name and artifact_name are both '<name>'; two artifacts of one run cannot share a name.` | The coverage upload and the Pages upload would clash. Give one of them another name. |
+| `pages-site: artifact_retention_days must be a whole number of days from 1 to 90, not '<value>'.` | A retention GitHub does not keep an artifact for, refused before anything is built. `pages-build.yml` says `pages-build:` in front of this and its other errors. |
 | `pages-site: prebuilt deploys an artifact built earlier in the run; with deploy: false there is nothing to do.` | `prebuilt: true` with `deploy: false`. |
 | `pages-site: source: latest-release found no vX.Y.Z tag; nothing is built or deployed.` | No release tag to build. |
 | `pages-site: source: latest-release: <tag> (<sha>) is not on main; only a release tag on main is built.` / `source: latest-release cannot find main ...` | The highest tag sits on a commit `main` does not contain, or the clone has no `main` to check it against. |
 | `scan-suite: <scanner> reported findings or an error` (the `scan` job) | OSV or gitleaks found something; nothing is approved or deployed. Fix it, or turn the scanner off with `scan_disable`. |
 | `pages-site: install_command exited with code <n>.` / `test_command exited with code <n>.` | The install or the tests failed. |
-| `pages-site: <page>: <ref> names no kit file (site-kit copies ...)` / `resolves outside the site` | A page loads a `_kit/` file site-kit does not ship, such as a typo. |
+| `pages-site: <page>: <ref> names no kit file (site-kit copies ...)` / `resolves outside the site` | A page loads a `_kit/` file site-kit does not ship, such as a typo, by a relative path (`_kit/x.js`, `../_kit/x.js`) or by an absolute one under the path Pages serves the repo at (`/<repo>/_kit/x.js`, or `/_kit/x.js` for an `<owner>.github.io` repo). |
 | `pages-site: released refused: this run has no approved review for the 'production' environment. ...` | `released: true` in a run with no approved `production` review: a hand or dispatched run that set it, or a release job outside the `production` environment or before its approval. Run with `released: false` to wait at `gate`. |
 | `pages-site: released refused: could not read <url> (...)` | `released: true`, and the run's approvals could not be read, with the job's token or without one: a private repo, or GitHub unreachable. Nothing is deployed. |
 | `pages-site: could not fetch skathio/hashira at <sha>, so released: true cannot be checked.` | `released: true`, and hashira's approval check could not be fetched. |

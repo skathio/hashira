@@ -360,6 +360,9 @@ jobs:
     # kit/site-nav.js into a small fake browser. site-nav-layout.test.js lays
     # <site-nav> out in a real headless Chrome (widths, overflow, ::slotted,
     # the accessibility tree), using the google-chrome ubuntu-latest ships.
+    # kit-docs-fixes.test.js checks the kit and docs-build layout fixes there
+    # too; it builds fixture docs with docs-build, which installs VitePress
+    # from the action's lockfile.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -377,18 +380,20 @@ jobs:
         run: |
           set -euo pipefail
           node --test tests/site-kit/site-kit-rules.test.js tests/site-kit/site-kit-action-edges.test.js \
-            tests/site-kit/site-nav-layout.test.js
+            tests/site-kit/site-nav-layout.test.js tests/site-kit/kit-docs-fixes.test.js
 
   pages-site-workflow:
     name: pages-site-workflow
-    # Reads pages-site.yml with PyYAML (preinstalled on the runner) and runs
+    # Reads pages-site.yml and pages-build.yml with PyYAML (preinstalled on the runner) and runs
     # its jobs' steps with bash the way a runner would: the ref checks, the
     # site build or copy, site-kit's real copy step and deploy's latest-release
     # check against a local git repo. Plus the shape lints it must keep, the released-approval
     # helper's decisions, and the rule that no job running a caller's code holds id-token or pages.
     # Then the features (scan before gate, deploy: false, prebuilt, approval, source, the build
     # secret, the kit-reference check) run the same way, plus one docs-build run through cli.js,
-    # which installs VitePress from its lockfile (network once).
+    # which installs VitePress from its lockfile (network once). Last, the build-only
+    # pages-build.yml: it holds contents: read alone, and its scan and build steps are
+    # pages-site.yml's.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -405,7 +410,10 @@ jobs:
         run: |
           set -euo pipefail
           node --test tests/pages-site/pages-site-rules.test.js tests/pages-site/released-approval.test.js tests/pages-site/grants-and-approval.test.js tests/pages-site/kit-refs.test.js tests/pages-site/pages-site-features.test.js \
-            tests/pages-site/pages-hardening.test.js tests/pages-site/review-svg-and-ignore.test.js
+            tests/pages-site/pages-hardening.test.js tests/pages-site/review-svg-and-ignore.test.js \
+            tests/pages-site/artifact-retention.test.js tests/pages-site/retention-recovery.test.js tests/pages-site/recovery-source.test.js \
+            tests/pages-site/build-only-mode.test.js tests/pages-site/build-only-parity.test.js \
+            tests/pages-site/coverage-artifact-name.test.js tests/pages-site/coverage-artifact-checks.test.js
 
   release-logic-unit-tests:
     name: release-logic-unit-tests

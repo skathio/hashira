@@ -1,0 +1,349 @@
+# Reusable workflow: pages-build
+#
+# Builds a project's GitHub Pages site the way pages-site.yml's `build` job does, and never
+# deploys it: the caller's static site (copied from `site_dir` as-is, or built by
+# `site_build_command`), hashira's site kit in `_kit/` (site-kit), the VitePress docs in `docs/`
+# unless `docs` is false (docs-build), the check of the site's kit references, and the upload of
+# the Pages artifact (pages-upload). See docs/flows/pages.md.
+#
+# ## Why a workflow of its own
+#
+# A `deploy: false` call of pages-site.yml still has to grant `pages: write` and `id-token: write`:
+# GitHub checks, before a run starts, that the calling job grants what every job of the called
+# workflow asks for, the skipped `deploy` included. A Dependabot or fork pull request gets a
+# read-only token, so GitHub may refuse to start that call. No job here asks for more than
+# `contents: read`, so a caller starts it granting `contents: read` alone. An input of
+# pages-site.yml could not do this: the grants are checked whatever the inputs say.
+#
+# ## Jobs
+#
+#   scan  -> scan-suite (OSV and gitleaks by default) on the run's commit, read only, as
+#            pages-site.yml's `scan` does.
+#   build -> installs, builds and tests the site, adds the kit and the docs, checks the kit
+#            references and uploads the artifact. Its steps after the retention check are
+#            pages-site.yml's `build` steps (tests/pages-site/build-only-parity.test.js), so a
+#            pull request sees the build the deploy will run.
+#
+# The two jobs run side by side, on any ref and event, pull requests included. There is no
+# main-only check, no approval and no deploy. The artifact can be deployed later in the same run
+# by a `prebuilt: true` call of pages-site.yml with the same `artifact_name`.
+#
+# ## Trust boundary
+#
+# `install_command`, `site_build_command`, `test_command` and `docs_pre_build_command` are
+# raw-shell sinks (D10d): TRUSTED input from the caller's workflow file. They run in `build`,
+# which holds `contents: read` only. Every input reaches a shell through `env:`, quoted. The
+# opt-in `build_token` secret is in the env of the site_build_command step only; install_command
+# runs earlier in the same job and can change what later steps run, so it is trusted with the
+# token too. On a pull request it reaches that PR's build, so pass it only to builds you trust
+# with it. A fork or Dependabot run gets no secrets, and nothing here requires one.
+#
+# ## Library self-checkout
+#
+# `scan` and `build` check skathio/hashira out into `.hashira/` at `job.workflow_sha`, the commit
+# this file was called at (never `github.sha` or `github.workflow_sha`, which name the caller's
+# commit), and use scan-suite, coverage-report, site-kit, docs-build and pages-upload from there.
+name: pages-build
+
+on:
+  workflow_call:
+    inputs:
+      site_dir:
+        description: "Repo-relative folder holding the static site. Default 'site'."
+        type: string
+        default: site
+      site_build_command:
+        description: "Shell command that builds the site into `site_output`, run from the repo root. Default '' (copy `site_dir` to `site_output` as-is). Trusted input (raw-shell sink per D10d; do NOT pass values derived from PR titles, issue bodies, branch names, or other externally controlled context)."
+        type: string
+        default: ''
+      site_output:
+        description: "Repo-relative folder the built site is in, which gets `_kit/`, `docs/` and the upload. Default '' (the same as `site_dir`)."
+        type: string
+        default: ''
+      docs:
+        description: "Build the docs from docs/ and .github/pages.json into `<site_output>/docs`. Default true."
+        type: boolean
+        default: true
+      docs_pre_build_command:
+        description: "Shell command docs-build runs before VitePress, with DOCS_STAGE set to the staged docs folder. Default '' (none). Trusted input (raw-shell sink per D10d; do NOT pass values derived from PR titles, issue bodies, branch names, or other externally controlled context)."
+        type: string
+        default: ''
+      node_version:
+        description: "Node version for setup-node. Default '24' (VitePress 1.6 needs a current Node)."
+        type: string
+        default: '24'
+      dotnet_version:
+        description: ".NET SDK version for setup-dotnet, for a site or docs build that needs it. Default '' (no .NET)."
+        type: string
+        default: ''
+      install_command:
+        description: "Shell command run from the repo root before `site_build_command`, such as 'npm ci'. Default '' (none). Trusted input (raw-shell sink per D10d; do NOT pass values derived from PR titles, issue bodies, branch names, or other externally controlled context)."
+        type: string
+        default: ''
+      test_command:
+        description: "Shell command run from the repo root after `site_build_command`, before the kit and the docs are added. A non-zero exit fails the build. Default '' (none). Trusted input (raw-shell sink per D10d; do NOT pass values derived from PR titles, issue bodies, branch names, or other externally controlled context)."
+        type: string
+        default: ''
+      coverage_path:
+        description: "Coverage file `test_command` writes (lcov, cobertura or opencover), reported by coverage-report in the build's summary. Default '' (no report)."
+        type: string
+        default: ''
+      coverage_artifact_name:
+        description: "Name of the workflow artifact coverage-report uploads the `coverage_path` file as. Default 'coverage'. Set it when the caller's run already uploads an artifact named 'coverage', since two artifacts of one run cannot share a name. With `coverage_path` set, it must not be empty or equal `artifact_name`."
+        type: string
+        default: coverage
+      artifact_name:
+        description: "Name of the Pages artifact the build uploads. Default 'github-pages'. A `prebuilt: true` call of pages-site.yml later in the same run deploys it by this name."
+        type: string
+        default: github-pages
+      artifact_retention_days:
+        description: "Days the Pages artifact is kept, from 1 to 90. Default 1. Raise it when a `prebuilt` call of pages-site.yml deploys it after an approval that can take longer than a day."
+        type: number
+        default: 1
+      scan_disable:
+        description: "Comma-separated scan-suite scans to skip in the `scan` job. Default 'codeql,dependency-review,actionlint' (OSV and gitleaks run). CodeQL never runs here, listed or not: the job holds read grants only, and CodeQL needs security-events: write. Values: codeql,osv,gitleaks,dependency-review,actionlint."
+        type: string
+        default: codeql,dependency-review,actionlint
+      scan_fail_on_findings:
+        description: "Fail the `scan` job when a scanner reports findings or an error. Default true. false reports findings in the job summary and lets the run go on."
+        type: boolean
+        default: true
+    secrets:
+      build_token:
+        description: "Optional. Exposed as BUILD_TOKEN to the `site_build_command` step only (not to install_command, test_command or the docs build), for a build that reads a private package or API. A fork or Dependabot run does not get it."
+        required: false
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      # Checkout of the run's commit; the scanners only read it.
+      contents: read
+    steps:
+      - name: Resolve hashira's own commit
+        id: self
+        env:
+          # The called workflow file's commit, never the caller's.
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [[ ! "${WORKFLOW_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::pages-build: job.workflow_sha is '${WORKFLOW_SHA}', not a 40-character commit SHA, so hashira's composite actions cannot be checked out at the commit this workflow was called at (GitHub Enterprise Server does not provide job.workflow_sha)."
+            exit 1
+          fi
+          echo "sha=${WORKFLOW_SHA}" >> "${GITHUB_OUTPUT}"
+      # actions/checkout v7.0.1. The run's own commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Checkout hashira library at its own commit
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: skathio/hashira
+          ref: ${{ steps.self.outputs.sha }}
+          path: .hashira
+          # Only .github/: the actions need nothing else.
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Run scan-suite
+        uses: ./.hashira/.github/actions/scan-suite
+        with:
+          # CodeQL is always off: it needs security-events: write, which this job does not hold.
+          scan_disable: ${{ format('codeql,{0}', inputs.scan_disable) }}
+          # Fail closed by default: findings or a scanner error fail this job.
+          fail_on_findings: ${{ inputs.scan_fail_on_findings && 'true' || 'false' }}
+
+  build:
+    runs-on: ubuntu-latest
+    # Read only: this job runs the caller's build commands and npm packages. pages-upload does not
+    # need the OIDC token or Pages write (upload-pages-artifact is a tar plus
+    # actions/upload-artifact, which uses the runner's own token).
+    permissions:
+      contents: read
+    steps:
+      # GitHub keeps an artifact 1 to 90 days. Refused here, before any checkout, install or build
+      # command, rather than by the upload after the build.
+      - name: Check the artifact inputs
+        env:
+          RETENTION: ${{ inputs.artifact_retention_days }}
+          COVERAGE_PATH: ${{ inputs.coverage_path }}
+          COVERAGE_ARTIFACT: ${{ inputs.coverage_artifact_name }}
+          ARTIFACT: ${{ inputs.artifact_name }}
+        run: |
+          fail() { echo "::error::pages-build: $1"; exit 1; }
+          if [[ ! "${RETENTION}" =~ ^[1-9][0-9]?$ ]] || (( RETENTION > 90 )); then
+            fail "artifact_retention_days must be a whole number of days from 1 to 90, not '${RETENTION}'."
+          fi
+          # Two artifacts of one run cannot share a name, and an empty name would upload the
+          # coverage as upload-artifact's 'artifact'.
+          if [ -n "${COVERAGE_PATH}" ]; then
+            if [ -z "${COVERAGE_ARTIFACT}" ]; then
+              fail "coverage_artifact_name must not be empty when coverage_path is set."
+            fi
+            if [ "${COVERAGE_ARTIFACT}" = "${ARTIFACT}" ]; then
+              fail "coverage_artifact_name and artifact_name are both '${ARTIFACT}'; two artifacts of one run cannot share a name."
+            fi
+          fi
+      - name: Resolve hashira's own commit
+        id: self
+        env:
+          # The called workflow file's commit, never the caller's.
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          if [[ ! "${WORKFLOW_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::pages-build: job.workflow_sha is '${WORKFLOW_SHA}', not a 40-character commit SHA, so hashira's composite actions cannot be checked out at the commit this workflow was called at (GitHub Enterprise Server does not provide job.workflow_sha)."
+            exit 1
+          fi
+          echo "sha=${WORKFLOW_SHA}" >> "${GITHUB_OUTPUT}"
+      # The caller's tree at the run's own commit. No persisted credential, since the
+      # caller's build commands run in this job.
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Checkout hashira library at its own commit
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: skathio/hashira
+          ref: ${{ steps.self.outputs.sha }}
+          path: .hashira
+          # Only .github/: the actions need nothing else.
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Confirm the checked-out library commit
+        env:
+          EXPECTED_SHA: ${{ steps.self.outputs.sha }}
+        run: |
+          actual="$(git -C .hashira rev-parse HEAD)"
+          if [ "${actual}" != "${EXPECTED_SHA}" ]; then
+            echo "::error::pages-build: .hashira is at ${actual}, expected ${EXPECTED_SHA}."
+            exit 1
+          fi
+      # The npm cache is keyed on docs-build's own lockfile, so the VitePress install docs-build
+      # runs is a cache hit after the first run. Only with the docs: without them nothing is sure
+      # to fill the npm cache folder, and setup-node's post step would fail on a missing folder
+      # or save a near-empty cache under the key the docs builds of the repo share.
+      - if: ${{ inputs.docs }}
+        # actions/setup-node v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+          cache-dependency-path: .hashira/.github/actions/docs-build/vitepress/package-lock.json
+      - if: ${{ !inputs.docs }}
+        # actions/setup-node v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ inputs.node_version }}
+      - if: ${{ inputs.dotnet_version != '' }}
+        # actions/setup-dotnet v6.1.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: ${{ inputs.dotnet_version }}
+      - name: Install
+        if: ${{ inputs.install_command != '' }}
+        env:
+          # Raw-shell sink, trusted input (see the header).
+          INSTALL_COMMAND: ${{ inputs.install_command }}
+        run: |
+          set +e
+          bash -eo pipefail -c "${INSTALL_COMMAND}"
+          rc=$?
+          if [ "${rc}" -ne 0 ]; then
+            echo "::error::pages-build: install_command exited with code ${rc}."
+            exit 1
+          fi
+      - name: Build or copy the site
+        id: site
+        env:
+          SITE_DIR: ${{ inputs.site_dir }}
+          SITE_OUTPUT: ${{ inputs.site_output }}
+          # Raw-shell sink, trusted input (see the header).
+          SITE_BUILD_COMMAND: ${{ inputs.site_build_command }}
+          # The opt-in build secret, in this step's env only.
+          BUILD_TOKEN: ${{ secrets.build_token }}
+        run: |
+          # No -e: each failure below is caught and named.
+          set +e -uo pipefail
+          fail() { echo "::error::pages-build: $1" >&2; exit 1; }
+          checkPath() {
+            case "$2" in
+              ''|/*|..|../*|*/..|*/../*) fail "$1 '$2' must be a repo-relative folder without '..' segments or a leading '/'." ;;
+            esac
+          }
+          out="${SITE_OUTPUT:-${SITE_DIR}}"
+          out="${out%/}"
+          checkPath site_dir "${SITE_DIR}"
+          checkPath site_output "${out}"
+          if [ -n "${SITE_BUILD_COMMAND}" ]; then
+            echo "pages-build: running site_build_command"
+            bash -eo pipefail -c "${SITE_BUILD_COMMAND}"
+            rc=$?
+            [ "${rc}" -eq 0 ] || fail "site_build_command exited with code ${rc}."
+          else
+            [ -d "${SITE_DIR}" ] || fail "site_dir '${SITE_DIR}' does not exist or is not a folder."
+            if [ "${out}" != "${SITE_DIR%/}" ]; then
+              case "${out}/" in
+                "${SITE_DIR%/}/"*) fail "site_output '${out}' is inside site_dir '${SITE_DIR}'." ;;
+              esac
+              { [ -e "${out}" ] || [ -L "${out}" ]; } && fail "site_output '${out}' already exists; the copy of site_dir never writes over it."
+              if ! mkdir -p "${out}" || ! cp -R "${SITE_DIR%/}/." "${out}/"; then
+                fail "could not copy '${SITE_DIR}' to '${out}'."
+              fi
+            fi
+          fi
+          [ -d "${out}" ] || fail "site_output '${out}' does not exist or is not a folder after the site build."
+          # The kit and the docs each get a folder of their own; never write over the site's.
+          for reserved in "${out}/docs" "${out}/_kit"; do
+            if [ -e "${reserved}" ] || [ -L "${reserved}" ]; then
+              fail "'${reserved}' already exists after the site build; it is reserved for the site kit and the docs."
+            fi
+          done
+          echo "output=${out}" >> "${GITHUB_OUTPUT}"
+      - name: Test
+        if: ${{ inputs.test_command != '' }}
+        env:
+          # Raw-shell sink, trusted input (see the header).
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: |
+          set +e
+          bash -eo pipefail -c "${TEST_COMMAND}"
+          rc=$?
+          if [ "${rc}" -ne 0 ]; then
+            echo "::error::pages-build: test_command exited with code ${rc}."
+            exit 1
+          fi
+      # The per-file table goes to this job's summary. No pull request comment: this job holds
+      # contents: read only.
+      - name: Report coverage
+        if: ${{ inputs.coverage_path != '' }}
+        uses: ./.hashira/.github/actions/coverage-report
+        with:
+          coverage_path: ${{ inputs.coverage_path }}
+          artifact_name: ${{ inputs.coverage_artifact_name }}
+          comment: 'false'
+      - name: Add the site kit
+        uses: ./.hashira/.github/actions/site-kit
+        with:
+          dest: ${{ steps.site.outputs.output }}
+      - name: Build the docs
+        if: ${{ inputs.docs }}
+        uses: ./.hashira/.github/actions/docs-build
+        with:
+          pre_build_command: ${{ inputs.docs_pre_build_command }}
+          output_dir: ${{ steps.site.outputs.output }}/docs
+      # A page that names a kit file site-kit does not ship would deploy with no header or theme.
+      - name: Check the site's kit references
+        env:
+          SITE: ${{ steps.site.outputs.output }}
+        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}"
+      - name: Upload the Pages artifact
+        uses: ./.hashira/.github/actions/pages-upload
+        with:
+          path: ${{ steps.site.outputs.output }}
+          artifact_name: ${{ inputs.artifact_name }}
+          # A `prebuilt` call that deploys this artifact after an approval needs it to outlive the wait.
+          retention_days: ${{ inputs.artifact_retention_days }}

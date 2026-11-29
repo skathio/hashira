@@ -4,8 +4,12 @@
 // header or theme and a 404 in the console. pages-site.yml's build runs it after site-kit and
 // docs-build, before the upload, so a broken reference stops the deploy.
 //
-// Only relative src and href values with a `_kit` path segment are checked: an absolute path
-// (`/repo/_kit/...`) or a URL depends on where the site is served, which the build cannot know.
+// Relative src and href values with a `_kit` path segment are checked. With `--repo owner/name`,
+// so are absolute paths under the path GitHub Pages serves that repo at (`/name/`, or `/` for an
+// `owner.github.io` repo), such as `/name/_kit/site-nav.js`. At `/`, only a path into `/_kit/` or
+// into a folder the site holds is this site's: `/other/_kit/...` is another repo's project site.
+// Other absolute paths and URLs depend on where the site is served (a custom domain, another
+// site), which the build cannot know.
 // Node 20 compatible, no packages. A .cjs file, so a caller's "type": "module" cannot change it.
 'use strict';
 
@@ -22,14 +26,34 @@ const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/
 const REFERENCE = new Set(['src', 'href']);
 const NOT_RELATIVE = /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i;
 
-/** The relative `_kit` references in one page's HTML, without query or fragment. */
-function kitReferences(html) {
+// An owner or repo name as GitHub allows it, so a malformed value is refused, not guessed at.
+const REPO = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
+
+/** The path GitHub Pages serves `owner/name` at: `/` for `owner.github.io`, else `/name/`. */
+function pagesBase(repository) {
+  const match = REPO.exec(repository ?? '');
+  if (!match || match[2] === '.' || match[2] === '..') return null;
+  const [, owner, name] = match;
+  return name.toLowerCase() === `${owner.toLowerCase()}.github.io` ? '/' : `/${name}/`;
+}
+
+/** Whether an absolute path lies under the Pages base (case as written: Pages paths are). */
+function underBase(value, base) {
+  return base !== undefined && base !== null && value.startsWith(base) && !value.startsWith('//');
+}
+
+/**
+ * The `_kit` references in one page's HTML, without query or fragment: relative ones, and
+ * absolute ones under `base` when it is given.
+ */
+function kitReferences(html, base) {
   const found = [];
   for (const [, , attrs] of html.matchAll(TAG)) {
     for (const [, name, ...values] of attrs.matchAll(ATTRIBUTE)) {
       if (!REFERENCE.has(name.toLowerCase())) continue;
       const value = (values.find((v) => v !== undefined) ?? '').trim().split(/[?#]/)[0];
-      if (value && !NOT_RELATIVE.test(value) && value.split('/').includes('_kit')) found.push(value);
+      if (!value || !value.split('/').includes('_kit')) continue;
+      if (!NOT_RELATIVE.test(value) || underBase(value, base)) found.push(value);
     }
   }
   return found;
@@ -47,8 +71,10 @@ function htmlFiles(dir) {
 }
 
 /** One problem per reference that does not name a file inside the site. */
-function referenceProblem(root, page, ref) {
-  const target = path.resolve(path.dirname(page), ref);
+function referenceProblem(root, page, ref, base) {
+  const target = ref.startsWith('/')
+    ? path.resolve(root, `.${path.sep}${ref.slice(base.length)}`)
+    : path.resolve(path.dirname(page), ref);
   const where = `${path.relative(root, page)}: ${ref}`;
   const rel = path.relative(root, target);
   if (rel === '..' || rel.startsWith(`..${path.sep}`)) return `${where} resolves outside the site`;
@@ -61,13 +87,22 @@ function kitFileList(root) {
   return fs.existsSync(kit) ? fs.readdirSync(kit).sort().join(', ') : 'nothing: there is no _kit folder';
 }
 
-/** Every broken kit reference in the site at `root`. */
-function check(root) {
+// Whether an absolute reference names this site. Under `/name/` everything is this repo's site.
+// At `/` (an owner.github.io repo) a path whose first segment the site does not hold, such as
+// `/hashira/_kit/tokens.css`, is another repo's project site, which GitHub serves there too.
+function inThisSite(root, ref, base) {
+  if (!ref.startsWith('/') || base !== '/') return true;
+  const [first] = ref.slice(1).split('/');
+  return first === '_kit' || (first !== '' && first !== '.' && first !== '..' && fs.existsSync(path.join(root, first)));
+}
+
+/** Every broken kit reference in the site at `root`, served at `base` when one is given. */
+function check(root, base) {
   const full = path.resolve(root);
   const problems = [];
   for (const page of htmlFiles(full)) {
-    for (const ref of kitReferences(fs.readFileSync(page, 'utf8'))) {
-      const problem = referenceProblem(full, page, ref);
+    for (const ref of kitReferences(fs.readFileSync(page, 'utf8'), base).filter((r) => inThisSite(full, r, base))) {
+      const problem = referenceProblem(full, page, ref, base);
       if (problem) problems.push(problem);
     }
   }
@@ -75,12 +110,23 @@ function check(root) {
 }
 
 function main(argv) {
-  const [root] = argv;
+  const args = [...argv];
+  let base;
+  const flag = args.indexOf('--repo');
+  if (flag !== -1) {
+    const [, repository] = args.splice(flag, 2);
+    base = pagesBase(repository);
+    if (!base) {
+      process.stderr.write(`::error::pages-site: kit check: '${repository ?? ''}' is not an owner/name repository.\n`);
+      return 1;
+    }
+  }
+  const [root] = args;
   if (!root || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) {
     process.stderr.write(`::error::pages-site: kit check: '${root ?? ''}' is not a folder.\n`);
     return 1;
   }
-  const problems = check(root);
+  const problems = check(root, base);
   for (const p of problems) process.stderr.write(`::error::pages-site: ${p}.\n`);
   if (problems.length === 0) process.stdout.write(`pages-site: every _kit reference in '${root}' names a kit file.\n`);
   return problems.length === 0 ? 0 : 1;
@@ -88,4 +134,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { kitReferences, check, main };
+module.exports = { kitReferences, pagesBase, check, main };

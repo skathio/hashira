@@ -113,6 +113,10 @@ on:
         description: "Coverage file `test_command` writes (lcov, cobertura or opencover), reported by coverage-report in the build's summary. Default '' (no report)."
         type: string
         default: ''
+      coverage_artifact_name:
+        description: "Name of the workflow artifact coverage-report uploads the `coverage_path` file as. Default 'coverage'. Set it when the caller's run already uploads an artifact named 'coverage', since two artifacts of one run cannot share a name. With `coverage_path` set, it must not be empty or equal `artifact_name`."
+        type: string
+        default: coverage
       deploy:
         description: "Deploy the site. Default true. false builds, checks and uploads the artifact on any ref and event, pull requests included: no main-only check, no `gate` and no deploy."
         type: boolean
@@ -125,6 +129,10 @@ on:
         description: "Name of the Pages artifact the build uploads and the deploy deploys. Default 'github-pages'."
         type: string
         default: github-pages
+      artifact_retention_days:
+        description: "Days the Pages artifact the build uploads is kept, from 1 to 90. Default 1. Raise it when a later run, or a `prebuilt` call that waits for an approval, deploys that artifact more than a day after the build. Ignored with `prebuilt`, which uploads nothing."
+        type: number
+        default: 1
       approval:
         description: "Who approves a deploy: 'environment' (default) waits for the `production` Environment at `gate`; 'merge' deploys main with no `gate` on push, schedule and repository_dispatch runs only, and waits at `gate` on any other event. Any other value is refused."
         type: string
@@ -184,9 +192,29 @@ jobs:
           PREBUILT: ${{ inputs.prebuilt }}
           APPROVAL: ${{ inputs.approval }}
           SOURCE: ${{ inputs.source }}
+          RETENTION: ${{ inputs.artifact_retention_days }}
+          COVERAGE_PATH: ${{ inputs.coverage_path }}
+          COVERAGE_ARTIFACT: ${{ inputs.coverage_artifact_name }}
+          ARTIFACT: ${{ inputs.artifact_name }}
         run: |
           set -euo pipefail
           fail() { echo "::error::pages-site: $1"; exit 1; }
+          # Two artifacts of one run cannot share a name, and an empty name would upload the
+          # coverage as upload-artifact's 'artifact'. Refused before the approval, not after the build.
+          # A prebuilt call builds nothing and uploads no coverage, so its names are not checked.
+          if [ -n "${COVERAGE_PATH:-}" ] && [ "${PREBUILT}" != "true" ]; then
+            if [ -z "${COVERAGE_ARTIFACT:-}" ]; then
+              fail "coverage_artifact_name must not be empty when coverage_path is set."
+            fi
+            if [ "${COVERAGE_ARTIFACT:-}" = "${ARTIFACT:-}" ]; then
+              fail "coverage_artifact_name and artifact_name are both '${ARTIFACT}'; two artifacts of one run cannot share a name."
+            fi
+          fi
+          # GitHub keeps an artifact 1 to 90 days. Refused here, before any approval, rather than
+          # by the upload after the build.
+          if [[ ! "${RETENTION}" =~ ^[1-9][0-9]?$ ]] || (( RETENTION > 90 )); then
+            fail "artifact_retention_days must be a whole number of days from 1 to 90, not '${RETENTION}'."
+          fi
           case "${APPROVAL}" in
             environment|merge) ;;
             *) fail "approval must be 'environment' or 'merge', not '${APPROVAL}'." ;;
@@ -531,6 +559,7 @@ jobs:
         uses: ./.hashira/.github/actions/coverage-report
         with:
           coverage_path: ${{ inputs.coverage_path }}
+          artifact_name: ${{ inputs.coverage_artifact_name }}
           comment: 'false'
       - name: Add the site kit
         uses: ./.hashira/.github/actions/site-kit
@@ -546,12 +575,14 @@ jobs:
       - name: Check the site's kit references
         env:
           SITE: ${{ steps.site.outputs.output }}
-        run: node .hashira/.github/pages-site/lib/kit-refs.cjs "${SITE}"
+        run: node .hashira/.github/pages-site/lib/kit-refs.cjs --repo "${GITHUB_REPOSITORY}" "${SITE}"
       - name: Upload the Pages artifact
         uses: ./.hashira/.github/actions/pages-upload
         with:
           path: ${{ steps.site.outputs.output }}
           artifact_name: ${{ inputs.artifact_name }}
+          # A `prebuilt` call that deploys this artifact after an approval needs it to outlive the wait.
+          retention_days: ${{ inputs.artifact_retention_days }}
 
   deploy:
     needs: [check, source, scan, gate, build]

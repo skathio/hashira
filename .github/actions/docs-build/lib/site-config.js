@@ -90,22 +90,25 @@ function sidebarItems(config, pages, stage, rewrites) {
 }
 
 // VitePress's top bar shows its links one by one and only folds them into its menu below
-// 768px, so past this many nav entries they go into one dropdown labelled with the site name,
-// and the bar keeps the site title, the dropdown, Docs and home_link, in <site-nav>'s order.
+// 768px. Past this many nav entries the header also gets one dropdown labelled with the site
+// name, holding the same links: the theme (theme/nav-fold.ts) measures the bar and shows either
+// the links or the dropdown, and before it runs (or without script) the dropdown shows, so the
+// bar fits as it did when the links were always folded. Up to this many there is no dropdown.
 const NAV_IN_BAR = 2;
 
 // The header, in <site-nav>'s order: the nav links, Docs, then home_link (the brand is
-// VitePress's logo link and the theme toggle follows the menu). target _self keeps each
-// landing link out of VitePress's router, and the theme's RawLink keeps its href as built.
-// Docs is active on every docs page through activeMatch, which VitePress tests as a regular
-// expression against the page path.
+// VitePress's logo link and the theme toggle follows the menu). The fold dropdown sits right
+// after the links, which custom.css relies on to tell them from Docs and home_link. target
+// _self keeps each landing link out of VitePress's router, and the theme's RawLink keeps its
+// href as built. Docs is active on every docs page through activeMatch, which VitePress tests
+// as a regular expression against the page path.
 function navItems(config, landing) {
   const toLanding = (e) => ({ text: escapeHtml(e.label), link: landingHref(e.href, landing), target: '_self' });
   const docs = { text: 'Docs', link: '/', activeMatch: '^/' };
   const links = config.nav.map(toLanding);
   const home = config.home_link ? [toLanding(config.home_link)] : [];
-  const bar = links.length <= NAV_IN_BAR ? links : [{ text: escapeHtml(config.name), items: links }];
-  return [...bar, docs, ...home];
+  const fold = links.length <= NAV_IN_BAR ? [] : [{ text: escapeHtml(config.name), items: links.map((l) => ({ ...l })) }];
+  return [...links, ...fold, docs, ...home];
 }
 
 // A link to a folder of docs/ with no index page of its own opens that folder on GitHub.

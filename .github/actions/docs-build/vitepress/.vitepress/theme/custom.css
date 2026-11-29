@@ -40,9 +40,39 @@
   --vp-button-brand-text: #06201b;
 }
 
-/* Past 2 nav entries the header's links sit in one dropdown labelled with the site name
-   (lib/site-config.js). A long name is cut short there, so the bar still fits from 768px up;
-   the full name stays in the button's text for screen readers and in the site title. */
+/* A long unbreakable page or group label (a type name, say) wraps in the sidebar instead of
+   widening it past its box, at every nesting level. */
+.VPSidebarItem .item > .link {
+  min-width: 0;
+}
+
+.VPSidebarItem .text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Past 2 nav entries the header holds the links one by one and also one dropdown labelled
+   with the site name that lists them (lib/site-config.js), right after the links. nav-fold.ts
+   measures the bar and sets data-nav-fold on <html>: "off" shows the links, "on" the dropdown.
+   Until it has measured, the dropdown shows, so the bar fits from 768px up. The phone menu
+   lists the links one by one, never the dropdown. The :has() rule stands alone, so a browser
+   without :has() (Firefox before 121) drops only that rule: it still hides the dropdown when
+   the links fit and in the phone menu, but shows the links beside the dropdown when folded. */
+.VPNavBarMenu > .VPNavBarMenuLink:has(~ .VPNavBarMenuGroup) {
+  display: none;
+}
+
+:root[data-nav-fold="off"] .VPNavBarMenu > .VPNavBarMenuGroup,
+.VPNavScreenMenu .VPNavScreenMenuGroup {
+  display: none;
+}
+
+:root[data-nav-fold="off"] .VPNavBarMenuLink:has(~ .VPNavBarMenuGroup) {
+  display: flex;
+}
+
+/* A long site name is cut short in the dropdown's button, so the folded bar still fits from
+   768px up; the full name stays in the button's text for screen readers and in the site title. */
 .VPNavBarMenuGroup .text > span:not([class]) {
   display: inline-block;
   max-width: 10em;
