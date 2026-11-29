@@ -21,17 +21,22 @@ their [GitHub Releases](https://github.com/skathio/hashira/releases).
 - `docs-build`: a dotted sidebar label, such as a namespace used as a group
   name (`Acme.Jobs.Postgres`), wraps at its dots instead of mid-word; only a
   part too long for a line of its own is still split. v3.5.0's wrap of long
-  labels broke such group names mid-word at about 1024px.
+  labels broke such group names mid-word at about 1024px. A page with
+  no H1, labelled with its file name, breaks at the name's inner dots too,
+  never before `.md`.
 - `site-kit`: the kit's hover rule for an extra link inside `<site-nav>` also
   sets `text-decoration: none`, so a page's own `a:hover` underline no longer
   wins, and a `slot="fallback"` link (or a link inside a `slot="fallback"`
   child) gets the brand's colours, `--ink` and `--accent` on hover, the same
   way.
-- `pages-site.yml` and `pages-build.yml`: the kit-reference check warns about
-  an absolute `_kit/` path that is not under the repo's Pages base, such as a
-  renamed repo's old `/<name>/`, instead of passing it silently, and checks
-  one that differs from the base only in case as this site's, with a
-  warning. In `pages-build.yml` runs its log lines start with `pages-build:`,
+- `pages-site.yml` and `pages-build.yml`: the kit-reference check also
+  checks absolute `_kit/` paths under the landing of `.github/pages.json`'s
+  `base`, when that is not the repo's `/<name>/` (a renamed repo, a name in
+  another case, a custom domain's `/`), so a broken one fails the build. A
+  build with `docs: false` does not read `base`, so it is checked as before. It
+  warns about an absolute `_kit/` path under neither base instead of passing
+  it silently, and checks one that differs from a base only in case as this
+  site's, with a warning. In `pages-build.yml` runs its log lines start with `pages-build:`,
   not `pages-site:`.
 - `docs/flows/pages.md`: a page that must not show its name twice when
   `_kit/` itself fails to load repeats the kit's `slot="brand"` rule in its

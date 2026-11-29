@@ -684,10 +684,14 @@ into `/_kit/` or into a folder the site holds). A file site-kit does not ship
 fails the build. An absolute path to another site, such as
 `/hashira/_kit/tokens.css` from the `<owner>.github.io` site, or under a
 custom domain's own path, is not checked, since the build cannot know what is
-served there. On a project site, an absolute `_kit/` path under another
-`/<name>/`, as a renamed repo's pages may still name the old one, gets a
+served there. When `.github/pages.json` sets a `base` whose landing is not
+`/<repo>/` (a renamed repo, a name in another case, or `/docs/` under a
+custom domain), absolute paths under that landing are this site's too and
+are checked the same way. That holds for a build with docs: with
+`docs: false`, `base` describes nothing the build makes and is not read. On
+a project site, an absolute `_kit/` path under neither, as a renamed repo's pages may still name the old one, gets a
 warning in the build log instead of passing silently, and one that differs
-from `/<repo>/` only in case is checked and warned about.
+from the base only in case is checked and warned about.
 
 The kit is where the landing's colours come from. A page that loads
 `_kit/tokens.css` and sets none of its own gets every colour from it, so a

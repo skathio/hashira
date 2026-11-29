@@ -64,6 +64,14 @@ function indexRewrite(config, pages) {
 // after each dot inside a name lets it wrap at the dots first. `html` is escaped label text.
 const breakAtDots = (html) => html.replace(/\.(?=[^\s.<])/g, '.<wbr>');
 
+// A page with no H1 is labelled with its path. It breaks at its inner dots too, but never before
+// its extension, so `w.md` stays one word. The extension is escaped too, so the sidebar's HTML
+// stays safe for any name, not only the `.md` ones stagedPages keeps.
+function fileLabel(file) {
+  const ext = path.extname(file);
+  return breakAtDots(escapeHtml(file.slice(0, file.length - ext.length))) + escapeHtml(ext);
+}
+
 const pageLink = (md, rewrites) => `/${(Object.hasOwn(rewrites, md) ? rewrites[md] : md).replace(/(index)?\.md$/, '')}`;
 
 // The sidebar entries in order, then every other published page by path under its first H1.
@@ -79,7 +87,7 @@ function sidebarItems(config, pages, stage, rewrites) {
   const listed = new Set(named);
   const page = (f) => {
     const h1 = h1Label(fs.readFileSync(path.join(stage, f), 'utf8'), null);
-    return { text: h1 === null ? escapeHtml(f) : breakAtDots(h1), link: pageLink(f, rewrites) };
+    return { text: h1 === null ? fileLabel(f) : breakAtDots(h1), link: pageLink(f, rewrites) };
   };
   const folder = (dir) => {
     const prefix = dir.replace(/\/?$/, '/');
