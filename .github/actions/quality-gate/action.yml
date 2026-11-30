@@ -58,14 +58,17 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p "${GATE_DIR}"
-        deps="${GITHUB_ACTION_PATH}/../../../deps/quality-gate"
-        if ! cp "${deps}/package.json" "${deps}/package-lock.json" "${GATE_DIR}/" \
-          || ! npm ci --ignore-scripts --no-audit --no-fund --prefix "${GATE_DIR}"; then
-          printf '## SoMi quality gate\n\n**Failed:** failed install: npm ci could not install the pinned SoMi\n' >> "${GITHUB_STEP_SUMMARY}"
-          echo "::error title=quality-gate::failed install: npm ci could not install the pinned SoMi"
+        failed() {
+          printf '## SoMi quality gate\n\n**Failed:** failed install: %s\n' "$1" >> "${GITHUB_STEP_SUMMARY}"
+          echo "::error title=quality-gate::failed install: $1"
           printf 'result=fail\nviolations=0\n' >> "${GITHUB_OUTPUT}"
           exit 1
-        fi
+        }
+        deps="${GITHUB_ACTION_PATH}/../../../deps/quality-gate"
+        cp "${deps}/package.json" "${deps}/package-lock.json" "${GATE_DIR}/" \
+          || failed "the SoMi pin is missing from deps/quality-gate/ (the library checkout must include deps/)"
+        npm ci --ignore-scripts --no-audit --no-fund --prefix "${GATE_DIR}" \
+          || failed "npm ci could not install the pinned SoMi"
         echo "cli=${GATE_DIR}/node_modules/@skathio/somi/scripts/somi.mjs" >> "${GITHUB_OUTPUT}"
 
     - name: Run SoMi on the pull request's changes
