@@ -22,9 +22,13 @@ that `docs-build` makes from `docs/` and `.github/pages.json`.
 - `.github/actions/<name>/action.yml`: the composite actions. The CD halves are `npm-release`, `nuget-push` and
   `pages-deploy`. The building blocks are `pages-upload`, `scan-suite`, `run-tests-js`, `run-tests-dotnet`,
   `coverage-report`, `dotnet-pack-version`, `version-resolver`, `docs-build` (builds the VitePress docs from `docs/**/*.md`
-  and `.github/pages.json`, with VitePress pinned in its own `vitepress/` lockfile), `site-kit` (copies the shared `tokens.css`, `theme.js`
+  and `.github/pages.json`, with VitePress pinned in `deps/docs-build/`'s lockfile), `site-kit` (copies the shared `tokens.css`, `theme.js`
   and `<site-nav>` from its `kit/` into a site's `_kit/`) and `quality-gate` (SoMi's PR-scope quality check, installed
-  from its own committed lockfile). Helpers live in `<name>/lib/`.
+  from `deps/quality-gate/`'s committed lockfile). Helpers live in `<name>/lib/`.
+- `deps/<action>/`: the npm `package.json` and lockfile an action installs from. They sit outside `.github/` because
+  GitHub refuses a Dependabot npm pull request that changes files under `.github/` (400 "invalid or unauthorized
+  changes", reported as `dependency_file_not_supported`). The CI workflows' `.hashira/` sparse checkout takes `.github`
+  and `deps`. Never move an npm manifest back under `.github/`.
 - `tests/<action-or-workflow>/`: Node `node:test` unit tests (`*.test.js`), Python shape lints (`shape-validate.py`,
   `lint.py`, `gate-lints.py` and others) with fixtures. The root `package.json` only pins `"type": "commonjs"` so the
   `lib/` requires resolve as CommonJS. Do not remove it.

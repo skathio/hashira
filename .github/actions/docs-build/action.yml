@@ -1,8 +1,10 @@
 # Composite action: docs-build
 #
 # Builds a VitePress docs site from the caller's docs/**/*.md, described by
-# .github/pages.json (see docs/flows/pages.md), into `output_dir`. VitePress
-# and its lockfile live in this action's vitepress/ folder and are installed
+# .github/pages.json (see docs/flows/pages.md), into `output_dir`. VitePress's
+# config lives in this action's vitepress/ folder and its package.json and
+# lockfile in the library's deps/docs-build/ (outside .github/, where GitHub
+# lets Dependabot update them). They are installed
 # with `npm ci --ignore-scripts` into a work folder under RUNNER_TEMP: the
 # caller keeps no docs packages, and the build never edits docs/ (VitePress
 # reads a staged copy). Needs Node 20 or later on the runner (setup-node).

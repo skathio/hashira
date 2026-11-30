@@ -1,6 +1,7 @@
 // The docs-build action's first step, run from the caller's repo root before anything is
 // installed: it refuses a bad output_dir, loads and checks .github/pages.json, and builds a
-// work folder under RUNNER_TEMP that holds a copy of the VitePress toolchain (vitepress/),
+// work folder under RUNNER_TEMP that holds a copy of the VitePress toolchain (vitepress/, with
+// the package.json and lockfile from the library's deps/docs-build/),
 // these helpers (lib/), and the stage (vitepress/src/): every file under docs/ except the
 // unpublished ones, plus the logo. VitePress reads the stage, never docs/, so the build
 // cannot change the caller's files. Writes `work` and `stage` to GITHUB_OUTPUT.
@@ -17,6 +18,12 @@ const { checkStagedFiles, isUnpublished, refuseFrontMatterCode, refuseUnsafeSvgs
 const { siteOrigin } = require('./page-meta');
 
 const ACTION_DIR = path.resolve(__dirname, '..');
+// VitePress's package.json and lockfile live at the library root in deps/docs-build/, not in
+// this action's vitepress/ folder: GitHub refuses a Dependabot npm pull request that changes
+// files under .github/, so only outside it can Dependabot keep the pin fresh. Callers reach
+// this action through a full download of the library or a checkout that includes deps/.
+const DEPS_DIR = path.resolve(ACTION_DIR, '..', '..', '..', 'deps', 'docs-build');
+const MANIFESTS = ['package.json', 'package-lock.json'];
 const INDEX = 'index.md';
 
 const fail = (msg) => {
@@ -97,6 +104,11 @@ function copyToolchain(work) {
     recursive: true,
     filter: (src) => !skip.has(path.relative(path.join(ACTION_DIR, 'vitepress'), src).split(path.sep)[0]),
   });
+  for (const name of MANIFESTS) {
+    const from = path.join(DEPS_DIR, name);
+    if (!fs.existsSync(from)) fail(`the VitePress ${name} is missing from ${DEPS_DIR}: the library checkout must include deps/.`);
+    fs.copyFileSync(from, path.join(work, 'vitepress', name));
+  }
 }
 
 // Copies a repo file into the docs' public/ folder, served as it is, and returns its name there.
@@ -171,4 +183,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { prepare, inspect, checkOutputDir, docsFiles, isUnpublished };
+module.exports = { prepare, inspect, checkOutputDir, docsFiles, isUnpublished, DEPS_DIR };

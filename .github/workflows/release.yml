@@ -207,7 +207,7 @@ jobs:
         uses: ./.hashira/.github/actions/scan-suite
         with:
           scan_disable: 'codeql,gitleaks,dependency-review,actionlint'
-          osv_paths: .github/actions/docs-build/vitepress
+          osv_paths: deps/docs-build
           fail_on_findings: 'true'
       # The scan pages-site.yml's `scan` job runs when this release deploys the site (OSV over the
       # repo and gitleaks, failing on findings), run here on the same commit before any tag: a

@@ -41,7 +41,7 @@ const { spawnSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const WORKFLOWS = path.join(REPO, '.github', 'workflows');
-const LOCKFILE = path.join(REPO, '.github', 'actions', 'docs-build', 'vitepress', 'package-lock.json');
+const LOCKFILE = path.join(REPO, 'deps', 'docs-build', 'package-lock.json');
 const THIS_FILE = 'tests/pages-site/pages-site-features.test.js';
 const readRepo = (...parts) => fs.readFileSync(path.join(REPO, ...parts), 'utf8');
 
@@ -181,7 +181,9 @@ function library() {
   libraryCache ??= (() => {
     const root = freshDir('lib');
     const dir = path.join(root, 'tree');
-    fs.cpSync(path.join(REPO, '.github'), path.join(dir, '.github'), { recursive: true, filter: (s) => !s.includes('node_modules') });
+    for (const sub of ['.github', 'deps']) {
+      fs.cpSync(path.join(REPO, sub), path.join(dir, sub), { recursive: true, filter: (s) => !s.includes('node_modules') });
+    }
     mustGit(root, 'init', '-q', dir);
     const sha = snapshot(dir, {}, 'library');
     mustGit(root, 'clone', '-q', '--bare', dir, path.join(root, 'hashira.git'));
@@ -515,8 +517,8 @@ test('the scan job runs before gate and holds read grants only', () => {
 
 test('the build caches npm for docs-build\'s lockfile through setup-node', () => {
   const nodes = stepsOf(jobsOf()[buildJob()]).filter((s) => /^actions\/setup-node@/.test(asText(s.uses)));
-  assert.ok(nodes.some((s) => s.with?.cache === 'npm' && /docs-build\/vitepress\/package-lock\.json/.test(asText(s.with?.['cache-dependency-path']))),
-    'no setup-node step in the build with cache: npm and cache-dependency-path on docs-build/vitepress/package-lock.json');
+  assert.ok(nodes.some((s) => s.with?.cache === 'npm' && /deps\/docs-build\/package-lock\.json/.test(asText(s.with?.['cache-dependency-path']))),
+    'no setup-node step in the build with cache: npm and cache-dependency-path on deps/docs-build/package-lock.json');
 });
 
 test('every third-party action in pages-site.yml is pinned to a full commit SHA', () => {
@@ -560,19 +562,19 @@ function osvJobs(wf) {
     const disabled = asText(s.with?.scan_disable).split(',').map((x) => x.trim());
     const suite = /actions\/scan-suite(?:@|$)/.test(asText(s.uses)) && s.with?.fail_on_findings === 'true' && !disabled.includes('osv');
     const direct = /osv-scanner/.test(asText(s.uses)) && !s['continue-on-error'];
-    return /docs-build\/vitepress/.test(withs) && (suite || direct);
+    return /deps\/docs-build/.test(withs) && (suite || direct);
   };
   return Object.keys(jobsOf(wf)).filter((n) => stepsOf(jobsOf(wf)[n]).some(osvStep));
 }
 
 test('hashira\'s own CI runs OSV over docs-build\'s VitePress lockfile and fails on findings', () => {
-  assert.ok(osvJobs(flow('_self-ci.yml')).length > 0, 'no _self-ci.yml job scans .github/actions/docs-build/vitepress with OSV, failing on findings');
+  assert.ok(osvJobs(flow('_self-ci.yml')).length > 0, 'no _self-ci.yml job scans deps/docs-build with OSV, failing on findings');
 });
 
 test('the release runs OSV over the VitePress lockfile before publish', () => {
   const release = flow('release.yml');
   const before = upstream(release, 'publish');
-  assert.ok(osvJobs(release).some((n) => before.includes(n)), 'no job that publish needs scans .github/actions/docs-build/vitepress with OSV');
+  assert.ok(osvJobs(release).some((n) => before.includes(n)), 'no job that publish needs scans deps/docs-build with OSV');
 });
 
 // ==================== the own-build template ====================

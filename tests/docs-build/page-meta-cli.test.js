@@ -151,7 +151,7 @@ test('originRepo reads owner/name from a github.com origin remote, and null othe
 // ---------- cli.js: the toolchain line of the step summary ----------
 
 test('toolchainSummary names the lockfile\'s VitePress version and the lockfile\'s sha256', () => {
-  const lock = path.join(LIB, '..', 'vitepress', 'package-lock.json');
+  const lock = path.join(LIB, '..', '..', '..', '..', 'deps', 'docs-build', 'package-lock.json');
   const bytes = fs.readFileSync(lock);
   const line = toolchainSummary();
   assert.ok(line.includes(`VitePress ${JSON.parse(bytes).packages['node_modules/vitepress'].version}`), line);

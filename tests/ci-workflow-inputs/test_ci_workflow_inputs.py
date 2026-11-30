@@ -233,7 +233,8 @@ def step_body(step):
 def workspace():
     base = tempfile.mkdtemp(prefix="ci-inputs-")
     ws = os.path.join(base, "ws")
-    shutil.copytree(os.path.join(ROOT, ".github"), os.path.join(ws, ".hashira", ".github"))
+    for sub in (".github", "deps"):
+        shutil.copytree(os.path.join(ROOT, sub), os.path.join(ws, ".hashira", sub))
     shutil.copy(os.path.join(ROOT, "package.json"), os.path.join(ws, ".hashira", "package.json"))
     os.makedirs(os.path.join(base, "temp"))
     return base, ws
