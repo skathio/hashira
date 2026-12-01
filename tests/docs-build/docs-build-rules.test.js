@@ -30,7 +30,8 @@ const { spawnSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const ACTION_DIR = path.join(REPO, '.github', 'actions', 'docs-build');
-const VITEPRESS_DIR = path.join(ACTION_DIR, 'vitepress');
+// VitePress's package.json and lockfile: outside .github/, where Dependabot may update them.
+const VITEPRESS_DEPS = path.join(REPO, 'deps', 'docs-build');
 const CATALOG = path.join(REPO, 'docs', 'catalog.md');
 const BUILD_TIMEOUT = 600_000;
 
@@ -355,11 +356,11 @@ test('(7) docs-build is a composite action with pre_build_command and output_dir
 });
 
 test('(7) hashira keeps VitePress 1.6.4 with the vite 6.4.6 override and a lockfile for them', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(VITEPRESS_DIR, 'package.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(VITEPRESS_DEPS, 'package.json'), 'utf8'));
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   assert.equal(deps.vitepress, '1.6.4');
   assert.equal(pkg.overrides?.vite, '6.4.6');
-  const lock = JSON.parse(fs.readFileSync(path.join(VITEPRESS_DIR, 'package-lock.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(VITEPRESS_DEPS, 'package-lock.json'), 'utf8'));
   assert.equal(lock.packages?.['node_modules/vitepress']?.version, '1.6.4');
   assert.equal(lock.packages?.['node_modules/vite']?.version, '6.4.6');
 });

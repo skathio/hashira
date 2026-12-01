@@ -1086,7 +1086,7 @@ and `docs-build` like this:
   moves a SHA pin of `pages-site.yml`.
 - **OSV.** Your own OSV scan no longer sees VitePress, since its lockfile is
   in hashira, not in your repo. hashira's CI and its release check run OSV
-  over `.github/actions/docs-build/vitepress/package-lock.json` and fail on
+  over `deps/docs-build/package-lock.json` and fail on
   findings, and `pages-site.yml`'s `scan` job runs OSV and gitleaks over
   your repo's own lockfiles before the approval.
 - **Front matter and `index.md`.** Front matter adds nothing to a page, and

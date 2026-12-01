@@ -630,7 +630,7 @@ jobs:
         uses: ./.hashira/.github/actions/scan-suite
         with:
           scan_disable: 'codeql,gitleaks,dependency-review,actionlint'
-          osv_paths: .github/actions/docs-build/vitepress
+          osv_paths: deps/docs-build
           fail_on_findings: 'true'
 
   scan-suite-override:

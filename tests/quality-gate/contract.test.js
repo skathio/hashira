@@ -16,6 +16,9 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const ACTION_DIR = path.join(ROOT, '.github', 'actions', 'quality-gate');
 const ACTION_YML = path.join(ACTION_DIR, 'action.yml');
 const LIB_DIR = path.join(ACTION_DIR, 'lib');
+// The npm pin lives outside .github/: GitHub refuses a Dependabot npm pull request that
+// changes files under .github/, so only there can Dependabot keep it fresh.
+const DEPS_DIR = path.join(ROOT, 'deps', 'quality-gate');
 const TEST_DIR = __dirname;
 const SELF_CI = path.join(ROOT, '.github', 'workflows', '_self-ci.yml');
 const DEPENDABOT = path.join(ROOT, '.github', 'dependabot.yml');
@@ -72,11 +75,21 @@ function dependabotEntries(text) {
   return text.split(/^\s*-\s+package-ecosystem:/m).slice(1).map((e) => `package-ecosystem:${e}`);
 }
 
-test('the action directory has action.yml, lib/, package.json and package-lock.json', () => {
-  for (const rel of ['action.yml', 'lib', 'package.json', 'package-lock.json']) {
+test('the action directory has action.yml and lib/, and deps/quality-gate/ the npm pin', () => {
+  for (const rel of ['action.yml', 'lib']) {
     assert.ok(fs.existsSync(path.join(ACTION_DIR, rel)), `missing .github/actions/quality-gate/${rel}`);
   }
+  for (const rel of ['package.json', 'package-lock.json']) {
+    assert.ok(fs.existsSync(path.join(DEPS_DIR, rel)), `missing deps/quality-gate/${rel}`);
+    assert.ok(!fs.existsSync(path.join(ACTION_DIR, rel)), `.github/actions/quality-gate/${rel} is back under .github/`);
+  }
   assert.ok(libFiles().length >= 1, 'lib/ holds no JavaScript: the logic belongs in lib/');
+});
+
+test('the install step copies the pin from deps/quality-gate/ at the library root', () => {
+  const text = read(ACTION_YML);
+  assert.ok(text.includes('${GITHUB_ACTION_PATH}/../../../deps/quality-gate'), 'action.yml does not read deps/quality-gate/');
+  assert.equal(path.resolve(ACTION_DIR, '..', '..', '..', 'deps', 'quality-gate'), DEPS_DIR);
 });
 
 test('action.yml is a composite action of about 80 lines', () => {
@@ -97,16 +110,16 @@ test('SoMi is installed with npm ci --ignore-scripts and never with npm install'
 });
 
 test('package.json pins @skathio/somi to one exact version', () => {
-  const pkg = readJson(path.join(ACTION_DIR, 'package.json'));
+  const pkg = readJson(path.join(DEPS_DIR, 'package.json'));
   const all = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
   assert.ok('@skathio/somi' in all, 'package.json does not depend on @skathio/somi');
   assert.match(all['@skathio/somi'], EXACT_SEMVER, 'the SoMi version must be exact, not a range');
 });
 
 test('package-lock.json resolves @skathio/somi to the pinned version', () => {
-  const pkg = readJson(path.join(ACTION_DIR, 'package.json'));
+  const pkg = readJson(path.join(DEPS_DIR, 'package.json'));
   const pinned = { ...pkg.dependencies, ...pkg.devDependencies }['@skathio/somi'];
-  const lock = readJson(path.join(ACTION_DIR, 'package-lock.json'));
+  const lock = readJson(path.join(DEPS_DIR, 'package-lock.json'));
   assert.ok(lock.lockfileVersion >= 2, 'npm ci needs a lockfile with a packages map');
   const entry = lock.packages && lock.packages['node_modules/@skathio/somi'];
   assert.ok(entry, 'the lockfile has no node_modules/@skathio/somi entry');
@@ -114,7 +127,7 @@ test('package-lock.json resolves @skathio/somi to the pinned version', () => {
 });
 
 test('every installed package in the lockfile carries an integrity hash', () => {
-  const lock = readJson(path.join(ACTION_DIR, 'package-lock.json'));
+  const lock = readJson(path.join(DEPS_DIR, 'package-lock.json'));
   const installed = Object.entries(lock.packages).filter(([k, v]) => k !== '' && !v.link);
   assert.ok(installed.length >= 1, 'the lockfile installs nothing');
   for (const [name, entry] of installed) {
@@ -125,8 +138,22 @@ test('every installed package in the lockfile carries an integrity hash', () => 
 test('Dependabot watches the quality-gate npm lockfile', () => {
   const entries = dependabotEntries(read(DEPENDABOT));
   const npm = entries.filter((e) => /^package-ecosystem:\s*["']?npm["']?\s*$/m.test(e));
-  const dir = /^\s*directory:\s*["']?\/\.github\/actions\/quality-gate\/?["']?\s*$/m;
-  assert.ok(npm.some((e) => dir.test(e)), 'no npm entry for /.github/actions/quality-gate');
+  const dir = /^\s*directory:\s*["']?\/deps\/quality-gate\/?["']?\s*$/m;
+  assert.ok(npm.some((e) => dir.test(e)), 'no npm entry for /deps/quality-gate');
+});
+
+// GitHub rejects a Dependabot pull request from any ecosystem but github-actions that changes
+// files under .github/ (400 "invalid or unauthorized changes"), so such an entry never updates.
+test('no Dependabot entry but github-actions points at a directory under .github/', () => {
+  for (const entry of dependabotEntries(read(DEPENDABOT))) {
+    if (/^package-ecosystem:\s*["']?github-actions["']?\s*$/m.test(entry)) continue;
+    const dirs = [...entry.matchAll(/^\s*-?\s*["']?(\/[^"'\s]*)["']?\s*$|^\s*directory:\s*["']?([^"'\s]+)["']?\s*$/gm)]
+      .map((m) => m[1] || m[2]);
+    assert.ok(dirs.length >= 1, `an entry names no directory: ${entry.split('\n')[0]}`);
+    for (const dir of dirs) {
+      assert.doesNotMatch(dir, /^\/?\.github(\/|$)/, `${entry.split('\n')[0]} updates ${dir}, under .github/`);
+    }
+  }
 });
 
 test('the gate runs SoMi only on pull_request events', () => {

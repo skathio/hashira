@@ -334,5 +334,5 @@ test('dependabot keeps the docs-build VitePress pin fresh', () => {
   const dependabot = readFileSync(join(root, '.github', 'dependabot.yml'), 'utf8');
   const entries = dependabot.split(/\n\s*-\s+(?=package-ecosystem:)/).slice(1);
   assert.ok(entries.some((e) => /^package-ecosystem:\s*['"]?npm['"]?\s*$/m.test(e)
-    && /directory:\s*['"]?\/\.github\/actions\/docs-build\/vitepress\/?['"]?\s*$/m.test(e)), 'no npm entry for the docs-build vitepress folder');
+    && /directory:\s*['"]?\/deps\/docs-build\/?['"]?\s*$/m.test(e)), 'no npm entry for deps/docs-build, the VitePress pin');
 });

@@ -349,8 +349,10 @@ directory so it can invoke its own composite actions through a **literal**
 expression in the `@<ref>` part of a `uses:` line, which is why this
 self-checkout exists at all.
 
-The checkout is sparse: only `.github/` and the library's root files land in
-`.hashira/`. The actions need nothing else, and keeping hashira's own tests
+The checkout is sparse: only `.github/`, `deps/` (the npm pins `quality-gate`
+and `docs-build` install) and the library's root files land in `.hashira/`.
+The pins sit outside `.github/` because GitHub refuses a Dependabot npm pull
+request that changes files under `.github/`. The actions need nothing else, and keeping hashira's own tests
 out of your workspace means a test runner that discovers files on its own,
 such as a bare `node --test`, never runs them or counts them in your coverage.
 

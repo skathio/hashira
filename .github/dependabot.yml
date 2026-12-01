@@ -14,16 +14,20 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
-  # The quality-gate action installs SoMi with `npm ci` from its own committed
+  # The npm pins live in deps/, outside .github/: GitHub refuses a Dependabot
+  # pull request from any ecosystem but github-actions that changes files
+  # under .github/ (400 "invalid or unauthorized changes", reported as
+  # dependency_file_not_supported).
+  # The quality-gate action installs SoMi with `npm ci` from its committed
   # lockfile. This keeps that exact pin, and its integrity hash, fresh.
   - package-ecosystem: "npm"
-    directory: "/.github/actions/quality-gate"
+    directory: "/deps/quality-gate"
     schedule:
       interval: "weekly"
   # The docs-build action installs VitePress with `npm ci --ignore-scripts` from
-  # its own vitepress/package-lock.json. This keeps that pin, and the vite
+  # deps/docs-build/package-lock.json. This keeps that pin, and the vite
   # override, fresh.
   - package-ecosystem: "npm"
-    directory: "/.github/actions/docs-build/vitepress"
+    directory: "/deps/docs-build"
     schedule:
       interval: "weekly"

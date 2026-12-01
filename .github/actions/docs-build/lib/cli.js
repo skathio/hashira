@@ -20,7 +20,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { contrastWarnings } = require('./accent');
-const { prepare, inspect, checkOutputDir } = require('./prepare');
+const { prepare, inspect, checkOutputDir, DEPS_DIR } = require('./prepare');
 
 // The toolchain is installed from the action's lockfile, never resolved anew. --ignore-scripts:
 // no dependency runs an install script. --include=dev keeps NODE_ENV=production in a caller's
@@ -80,11 +80,11 @@ function publishSite(root, work, out) {
 
 // What the build installs, for the step summary: the VitePress version the action's lockfile
 // pins and the lockfile's sha256, so a run says exactly which toolchain built the docs.
-function toolchainSummary(lockfile = path.join(__dirname, '..', 'vitepress', 'package-lock.json')) {
+function toolchainSummary(lockfile = path.join(DEPS_DIR, 'package-lock.json')) {
   const bytes = fs.readFileSync(lockfile);
   const version = JSON.parse(bytes.toString('utf8')).packages?.['node_modules/vitepress']?.version ?? 'unknown';
   const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-  return `docs-build: VitePress ${version}, installed from vitepress/package-lock.json (sha256 ${sha256})\n`;
+  return `docs-build: VitePress ${version}, installed from deps/docs-build/package-lock.json (sha256 ${sha256})\n`;
 }
 
 function build(root, { out, preBuild }) {

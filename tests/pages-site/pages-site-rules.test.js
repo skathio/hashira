@@ -179,7 +179,9 @@ let libraryTemplate;
 function library() {
   if (!libraryTemplate) {
     const dir = path.join(tempDir('pages-site-lib-'), '.hashira');
-    fs.cpSync(path.join(REPO, '.github'), path.join(dir, '.github'), { recursive: true, filter: (src) => !src.includes('node_modules') });
+    const noModules = { recursive: true, filter: (src) => !src.includes('node_modules') };
+    fs.cpSync(path.join(REPO, '.github'), path.join(dir, '.github'), noModules);
+    fs.cpSync(path.join(REPO, 'deps'), path.join(dir, 'deps'), noModules);
     git(REPO, 'init', '-q', dir);
     const sha = commit(dir, 'library');
     libraryTemplate = { dir, sha };

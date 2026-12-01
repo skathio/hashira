@@ -378,8 +378,11 @@ jobs:
           repository: skathio/hashira
           ref: ${{ steps.self.outputs.sha }}
           path: .hashira
-          # Only .github/: the actions need nothing else.
-          sparse-checkout: .github
+          # Only .github/ and deps/ (the npm pins docs-build installs): the actions need
+          # nothing else.
+          sparse-checkout: |
+            .github
+            deps
           persist-credentials: false
       - name: Run scan-suite
         uses: ./.hashira/.github/actions/scan-suite
@@ -451,8 +454,11 @@ jobs:
           repository: skathio/hashira
           ref: ${{ steps.self.outputs.sha }}
           path: .hashira
-          # Only .github/: the actions need nothing else.
-          sparse-checkout: .github
+          # Only .github/ and deps/ (the npm pins docs-build installs): the actions need
+          # nothing else.
+          sparse-checkout: |
+            .github
+            deps
           persist-credentials: false
       - name: Confirm the checked-out library commit
         env:
@@ -473,7 +479,7 @@ jobs:
         with:
           node-version: ${{ inputs.node_version }}
           cache: npm
-          cache-dependency-path: .hashira/.github/actions/docs-build/vitepress/package-lock.json
+          cache-dependency-path: .hashira/deps/docs-build/package-lock.json
       - if: ${{ !inputs.docs }}
         # actions/setup-node v7.1.0
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
