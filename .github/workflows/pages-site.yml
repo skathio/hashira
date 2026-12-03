@@ -654,6 +654,6 @@ jobs:
       # This job holds no contents grant, so it does not check hashira out; pages-deploy is a thin
       # wrapper over actions/deploy-pages, pinned to the v3.0.0 release commit as site.yml does.
       - id: deploy
-        uses: skathio/hashira/.github/actions/pages-deploy@2c8d52526cbce593a445f7572b599813503160f5 # v3.0.0
+        uses: skathio/hashira/.github/actions/pages-deploy@1ca4f75b18612407e2d479e16f17193a2e832f71 # v3.5.1
         with:
           artifact_name: ${{ inputs.artifact_name }}
