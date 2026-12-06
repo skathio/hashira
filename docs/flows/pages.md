@@ -965,13 +965,12 @@ The caller's job grants all three; a called workflow's jobs get no more.
 the workflow was called at: it holds no `contents` grant, so it cannot
 check hashira out at `job.workflow_sha` as the other jobs do, and a `uses:`
 ref cannot be an expression. The pin names a hashira release commit with
-its tag as the comment (today `@2c8d5252...  # v3.0.0`), so `pages-deploy`
+its tag as the comment (today `@1ca4f75b...  # v3.5.1`), so `pages-deploy`
 stays on that release while the rest of the workflow follows your `@v3` or
-SHA. It is updated only when `pages-deploy` itself changes: a hashira pull
-request moves the SHA and its comment together to the release that holds
-the change, and `tests/shape-lints/pin-comments.py` checks that the comment
-names a tag on that SHA. You do not update it: it moves with the
-`pages-site.yml` you pin.
+SHA. Dependabot keeps the pin current: its weekly pull request moves the SHA
+and its comment together to the latest hashira release, and
+`tests/shape-lints/pin-comments.py` checks that the comment names a tag on
+that SHA. You do not update it: it moves with the `pages-site.yml` you pin.
 
 ## 7. Trusted input
 

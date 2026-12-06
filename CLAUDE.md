@@ -181,7 +181,7 @@ approval, so the published docs match the released version, and then starts `hom
 warns. A page-only fix can run `site.yml` by hand, which waits for the `production` approval (its `released` input is
 refused on a hand run). It does not deploy on push. `site.yml` is one call of `./.github/workflows/pages-site.yml`,
 whose build job holds only `contents: read`, uses `site-kit`, `docs-build` and `pages-upload` from the same commit and
-uploads the site; its deploy job pins `pages-deploy` by SHA (the v3.0.0 commit).
+uploads the site; its deploy job pins `pages-deploy` by SHA to a release commit (today v3.5.1), and Dependabot keeps that pin current.
 
 ## Frontend: visual testing is mandatory
 
