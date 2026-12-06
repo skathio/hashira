@@ -20,7 +20,7 @@ Contract tests for the release workflow and its site and homepage wiring.
   refusing `released: true` on a hand run. pages-site.yml waits for the
   production approval unless released, builds with contents: read only (the
   site kit and docs-build included), and keeps pages-deploy pinned to the
-  v3.0.0 commit.
+  v3.5.1 commit, which Dependabot keeps current.
 - Every action is pinned to a full SHA with a version comment, permissions
   are deny-all at the top and each job grant carries a comment.
 - tests/shape-lints/release-lint.py passes, its --self-test passes, it fails
@@ -52,7 +52,7 @@ HOMEPAGE = ".github/workflows/homepage.yml"
 SELF_CI = ".github/workflows/_self-ci.yml"
 LINT = "tests/shape-lints/release-lint.py"
 APP_TOKEN = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
-V300 = "2c8d52526cbce593a445f7572b599813503160f5"
+V351 = "1ca4f75b18612407e2d479e16f17193a2e832f71"
 FULL_SHA = re.compile(r"@[0-9a-f]{40}$")
 SAME_LINE_VERSION = re.compile(r"#\s*v\d+(\.\d+){0,2}\b")
 LINE_ABOVE_VERSION = re.compile(r"^\s*#\s*\S+\s+v\d+(\.\d+){0,2}\b")
@@ -286,9 +286,10 @@ class PagesSiteWorkflow(unittest.TestCase):
         upload = next(i for i, u in enumerate(used) if u.endswith(".github/actions/pages-upload"))
         self.assertLess(max(kit, docs), upload)
 
-    def test_pages_deploy_stays_pinned_to_v300(self):
+    def test_pages_deploy_stays_pinned_to_v351(self):
+        """pages-deploy is pinned to the full v3.5.1 commit SHA; a Dependabot bump updates this."""
         used = [str(s.get("uses", "")) for job in self.jobs.values() for s in steps(job)]
-        self.assertIn(f"skathio/hashira/.github/actions/pages-deploy@{V300}", used)
+        self.assertIn(f"skathio/hashira/.github/actions/pages-deploy@{V351}", used)
 
     def test_hand_run_waits_for_production_and_release_call_skips_it(self):
         gates = jobs_where(self.jobs, lambda job: env_name(job) == "production")
