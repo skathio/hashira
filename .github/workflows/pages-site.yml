@@ -475,14 +475,14 @@ jobs:
       # or save a near-empty cache under the key the docs builds of the repo share.
       - if: ${{ inputs.docs }}
         # actions/setup-node v7.1.0
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
           cache: npm
           cache-dependency-path: .hashira/deps/docs-build/package-lock.json
       - if: ${{ !inputs.docs }}
         # actions/setup-node v7.1.0
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       - if: ${{ inputs.dotnet_version != '' }}
@@ -655,6 +655,6 @@ jobs:
       # wrapper over actions/deploy-pages, pinned by SHA to a hashira release commit. Dependabot keeps
       # the pin current, and pin-comments.py checks that the comment names a tag on that SHA.
       - id: deploy
-        uses: skathio/hashira/.github/actions/pages-deploy@1ca4f75b18612407e2d479e16f17193a2e832f71 # v3.5.1
+        uses: skathio/hashira/.github/actions/pages-deploy@1bf1cd5cde1ab2a1a299cd87bd898aa5971d7574 # v3.5.3
         with:
           artifact_name: ${{ inputs.artifact_name }}
