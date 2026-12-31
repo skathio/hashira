@@ -409,7 +409,7 @@ jobs:
           dotnet-version: ${{ inputs.dotnet_version }}
       # actions/setup-node v7.1.0 — version-resolver's shim shells out to
       # `node` (D8's resolver action; same precedent as npm-package-ci.yml).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '20'
       - name: Gather tag list
@@ -654,7 +654,7 @@ jobs:
       # actions/setup-node v7.1.0 — coverage-report's parser shim needs a
       # `node` binary on PATH. ubuntu-latest ships one, but pin it explicitly
       # so the dependency is visible (mirrors _self-ci.yml's actions-smoke job).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '20'
       # Report coverage IN THIS JOB: run-tests-dotnet just standardized the
@@ -744,7 +744,7 @@ jobs:
       # actions/setup-node v7.1.0 — the gate installs and runs SoMi with
       # npm/node. This flow has no node_version input, so it pins Node 20
       # like its other node steps.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '20'
       # Library self-checkout at this workflow's own commit (see header).
