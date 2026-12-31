@@ -209,7 +209,7 @@ jobs:
       # actions/checkout v7.0.1 — consumer's tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # actions/setup-node v7.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       - name: Secret preflight (no-op for CI half)
@@ -325,7 +325,7 @@ jobs:
             deps
           persist-credentials: false
       # actions/setup-node v7.1.0 — needed for `npm pack`/`npm pkg set` below.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       - name: Gather tag list
@@ -456,7 +456,7 @@ jobs:
         with:
           fetch-depth: 0
       # actions/setup-node v7.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       - name: Run commitlint over PR range (non-blocking)
@@ -608,7 +608,7 @@ jobs:
       # actions/checkout v7.0.1 — consumer's tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # actions/setup-node v7.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       # Library self-checkout at this workflow's own commit (see header).
@@ -678,7 +678,7 @@ jobs:
       # actions/checkout v7.0.1 — consumer's tree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       # actions/setup-node v7.1.0 — visibility-detect shim runs via `node`.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       # Library self-checkout at this workflow's own commit (see header).
@@ -730,7 +730,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # actions/setup-node v7.1.0 — the gate installs and runs SoMi with npm/node.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ inputs.node_version }}
       # Library self-checkout at this workflow's own commit (see header).
